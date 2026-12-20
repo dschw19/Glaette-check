@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glätte-Check</title>
+<meta name="theme-color" content="#1f6feb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Glätte-Check">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --fg:#1d1f23; --mut:#6b7280; --acc:#1f6feb; --seg:#f7f8fa; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14161a; --card:#1f2329; --fg:#e8eaed; --mut:#9aa0a6; --acc:#4c8dff; --seg:#2a2f36; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,system-ui,sans-serif; background:var(--bg); color:var(--fg); }
+  .wrap { padding:12px 16px 24px; max-width:720px; margin:auto; }
+  h1 { font-size:20px; margin:4px 0 10px; }
+  input, button { font-size:16px; padding:10px; border-radius:10px; border:1px solid #8884; background:var(--card); color:var(--fg); font-family:inherit; }
+  input { width:100%; min-width:0; }
+  button { cursor:pointer; }
+  button:disabled { opacity:.6; }
+  .row { display:flex; gap:8px; margin-bottom:8px; }
+  .row > * { flex:1; }
+  .row .small { flex:0 0 auto; }
+  button.go { background:var(--acc); color:#fff; border:none; font-weight:600; }
+  .iconfield { display:flex; align-items:center; gap:6px; flex:1; min-width:0;
+               background:var(--card); border:1px solid #8884; border-radius:10px; padding-left:10px; }
+  .iconfield input { border:none; flex:1; min-width:0; padding-left:0; background:transparent; }
+  .iconfield input::-webkit-date-and-time-value { text-align:left; }
+  #favs { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 10px; }
+  .chip { display:flex; align-items:center; background:var(--card); border:1px solid #8884; border-radius:20px; overflow:hidden; }
+  .chip button { border:none; border-radius:0; padding:8px 12px; background:none; }
+  .chip .x { color:var(--mut); padding:8px 10px 8px 2px; }
+  #status { color:var(--mut); font-size:14px; min-height:20px; margin:4px 0; }
+  #map { height:50vh; border-radius:12px; margin:8px 0; scroll-margin-top:8px; position:relative; }
+  .maphint { position:absolute; inset:0; z-index:1000; display:flex; align-items:center;
+             justify-content:center; text-align:center; padding:20px; pointer-events:none;
+             background:#0008; color:#fff; font-size:17px; font-weight:600;
+             opacity:0; transition:opacity .2s; border-radius:12px; }
+  .maphint.show { opacity:1; }
+  .card { background:var(--card); border-radius:12px; padding:12px; margin-bottom:8px; border:2px solid transparent; }
+  .card.sel { border-color:var(--acc); }
+  .badge { display:inline-block; padding:2px 8px; border-radius:10px; color:#fff; font-size:13px; font-weight:600; margin-left:6px; }
+  .det { color:var(--mut); font-size:14px; margin-top:3px; }
+  .seg { background:var(--seg); border-radius:10px; padding:10px; margin-top:8px; font-size:15px; }
+  .dot { display:inline-block; width:12px; height:12px; border-radius:50%; margin-right:6px; vertical-align:-1px; }
+  .warn { margin-top:6px; padding:8px; border-left:3px solid #d62828; background:#d6282814; border-radius:6px; }
+  details { margin-top:4px; font-size:14px; }
+  .ok { margin-top:8px; color:#2e9e44; font-weight:600; }
+  .foot { text-align:center; margin-top:20px; font-size:13px; color:var(--mut); }
+  .foot a { color:var(--mut); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>❄️ Glätte-Check</h1>
+  <div id="favs"></div>
+  <div class="row">
+    <input id="von" placeholder="Von (Ort oder Adresse)">
+    <button class="small" id="gpsBtn" title="Aktueller Standort">📍</button>
+    <button class="small" id="homeBtn" title="Zuhause">🏠</button>
+  </div>
+  <div class="row">
+    <input id="nach" placeholder="Nach (Ort oder Adresse)">
+    <button class="small" id="swapBtn" title="Tauschen">⇅</button>
+  </div>
+  <div class="row">
+    <label class="iconfield" title="Datum (leer = heute)"><span>📅</span><input id="datum" type="date"></label>
+    <label class="iconfield" title="Uhrzeit (leer = jetzt)"><span>🕐</span><input id="abfahrt" type="time"></label>
+  </div>
+  <div class="row"><button class="go" id="checkBtn">Prüfen</button></div>
+  <div class="row"><button id="favBtn">☆ Als Favorit speichern</button></div>
+  <div id="status"></div>
+  <div id="map"><div class="maphint" id="maphint">Zum Verschieben der Karte zwei Finger benutzen</div></div>
+  <div id="liste"></div>
+  <div class="foot">
+    <a href="#" id="homeEdit">🏠 Heimatadresse ändern</a><br><br>
+    Daten: OpenStreetMap/Nominatim, OSRM, Open-Meteo, DWD über Bright Sky
+  </div>
+</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const COL = ['#2e9e44', '#e69500', '#d62828'];
+const TXT = ['Frei', 'Vorsicht', 'Glättegefahr'];
+const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const HOURLY = ['temperature_2m', 'dew_point_2m', 'precipitation', 'snowfall', 'weather_code', 'soil_temperature_0cm'];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const fmt = d => `${WD[d.getDay()]} ${hm(d)}`;
+const span = (a, b) => a.toDateString() === b.toDateString()
+  ? `${WD[a.getDay()]} ${hm(a)}–${hm(b)} Uhr` : `${fmt(a)} – ${fmt(b)} Uhr`;
+const setStatus = t => { $('status').textContent = t; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ---------- Speicher (nur auf diesem Gerät) ----------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${new URL(url).host} antwortet mit Fehler ${r.status}`);
+  return r.json();
+}
+
+// ---------- Nominatim (max. 1 Anfrage pro Sekunde) ----------
+let lastNomi = 0;
+async function nominatim(path, params) {
+  const wait = 1100 - (Date.now() - lastNomi);
+  if (wait > 0) await sleep(wait);
+  lastNomi = Date.now();
+  return getJSON(`https://nominatim.openstreetmap.org/${path}?` +
+    new URLSearchParams({ format: 'json', 'accept-language': 'de', ...params }));
+}
+
+async function geocode(text) {
+  const m = text.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if (m) return { lat: +m[1], lon: +m[2], name: text };
+  const hits = await nominatim('search', { q: text, limit: 1 });
+  if (!hits.length) throw new Error('Ort nicht gefunden: ' + text);
+  return { lat: +hits[0].lat, lon: +hits[0].lon, name: hits[0].display_name };
+}
+
+const placeCache = {};
+async function placeName(lat, lon) {
+  const k = `${lat.toFixed(2)},${lon.toFixed(2)}`;
+  if (k in placeCache) return placeCache[k];
+  let name = '';
+  try {
+    const d = await nominatim('reverse', { lat, lon, zoom: 13 });
+    const ad = d.address || {};
+    for (const key of ['village', 'town', 'city', 'municipality', 'suburb', 'county'])
+      if (ad[key]) { name = ad[key]; break; }
+  } catch (e) {}
+  placeCache[k] = name;
+  return name;
+}
+
+// ---------- Routen (OSRM) ----------
+async function getRoutes(a, b) {
+  const d = await getJSON(`https://router.project-osrm.org/route/v1/driving/` +
+    `${a.lon},${a.lat};${b.lon},${b.lat}?alternatives=3&overview=full&geometries=geojson&steps=true`);
+  if (d.code !== 'Ok' || !d.routes || !d.routes.length) throw new Error('Keine Route gefunden.');
+  return d.routes;
+}
+
+function roadIndex(route) {
+  const idx = []; let km = 0;
+  for (const leg of route.legs || []) for (const st of leg.steps || []) {
+    const d = (st.distance || 0) / 1000;
+    const ref = (st.ref || '').split(';')[0].trim();
+    idx.push([km, km + d, ref || (st.name || '').trim()]);
+    km += d;
+  }
+  return idx;
+}
+
+function roadAt(idx, km) {
+  for (const [a, b, l] of idx) if (a <= km && km <= b && l) return l;
+  let best = '', bd = Infinity;
+  for (const [a, b, l] of idx) if (l) { const dd = Math.abs((a + b) / 2 - km); if (dd < bd) { bd = dd; best = l; } }
+  return best;
+}
+
+function hav(p, q) {
+  const r = Math.PI / 180, dLat = (q[1] - p[1]) * r, dLon = (q[0] - p[0]) * r;
+  const d = Math.sin(dLat / 2) ** 2 + Math.cos(p[1] * r) * Math.cos(q[1] * r) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(d));
+}
+
+function samplePoints(coords, durS, start) {
+  const cum = [0];
+  for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + hav(coords[i - 1], coords[i]));
+  const total = cum[cum.length - 1] || 1;
+  const step = Math.max(5, total / 40);
+  const targets = [];
+  for (let t = 0; t < total; t += step) targets.push(t);
+  targets.push(total);
+  const pts = []; let j = 0;
+  for (const t of targets) {
+    while (j < cum.length - 1 && cum[j] < t) j++;
+    const frac = cum[j] / total;
+    pts.push({ lon: coords[j][0], lat: coords[j][1], km: Math.round(cum[j] * 10) / 10, frac,
+               eta: new Date(start.getTime() + durS * 1000 * frac) });
+  }
+  return pts;
+}
+
+// ---------- Wetter (Open-Meteo) ----------
+async function fetchWeather(points, lastEta) {
+  const days = Math.min(9, Math.max(2, Math.ceil((lastEta - Date.now()) / 864e5) + 2));
+  const d = await getJSON('https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({
+    latitude: points.map(p => p.lat.toFixed(3)).join(','),
+    longitude: points.map(p => p.lon.toFixed(3)).join(','),
+    hourly: HOURLY.join(','), timezone: 'GMT', timeformat: 'unixtime',
+    past_days: 1, forecast_days: days
+  }));
+  return Array.isArray(d) ? d : [d];
+}
+
+function assess(h, i) {
+  const has = v => v !== null && v !== undefined;
+  const t = h.temperature_2m[i], dew = h.dew_point_2m[i], soil = h.soil_temperature_0cm[i];
+  const p = h.precipitation[i] ?? 0, s = h.snowfall[i] ?? 0, code = h.weather_code[i];
+  let pPrev = 0;
+  for (let k = Math.max(0, i - 3); k < i; k++) pPrev += h.precipitation[k] ?? 0;
+  let lvl = 0; const why = [];
+  const mark = (l, txt) => { lvl = Math.max(lvl, l); why.push(txt); };
+  if ([56, 57, 66, 67].includes(code)) mark(2, 'Gefrierender Regen');
+  if (s > 0) mark(2, 'Schneefall');
+  if (p > 0 && has(t) && t <= 1) mark(2, 'Niederschlag bei Frost');
+  if (pPrev > 0 && ((has(t) && t <= 0) || (has(soil) && soil <= 0))) mark(2, 'Überfrierende Nässe');
+  if (has(soil) && soil <= 0 && has(t) && t <= 3) mark(1, 'Bodenfrost');
+  if (has(t) && has(dew) && t <= 2 && (t - dew) <= 1) mark(1, 'Reifglätte möglich');
+  if (lvl === 0 && p > 0 && has(t) && t <= 3) mark(1, 'Nass knapp über 0 °C');
+  return { lvl, why, t: has(t) ? Math.round(t * 10) / 10 : null };
+}
+
+function riskWindow(h, i) {
+  const n = h.time.length;
+  let a = i; while (a > 0 && assess(h, a - 1).lvl > 0) a--;
+  let b = i; while (b < n - 1 && assess(h, b + 1).lvl > 0) b++;
+  return [new Date(h.time[a] * 1000), new Date((h.time[b] + 3600) * 1000)];
+}
+
+function hourIndex(h, eta) {
+  const key = Math.floor((eta.getTime() + 30 * 60000) / 3600000) * 3600;
+  const i = Math.round((key - h.time[0]) / 3600);
+  return Math.min(Math.max(i, 0), h.time.length - 1);
+}
+
+// ---------- Amtliche DWD-Warnungen (Bright Sky) ----------
+const grid = p => `${(Math.round(p.lat * 10) / 10).toFixed(1)},${(Math.round(p.lon * 10) / 10).toFixed(1)}`;
+
+async function fetchAlerts(points) {
+  const keys = [...new Set(points.map(grid))], res = {};
+  let next = 0;
+  async function worker() {
+    while (next < keys.length) {
+      const k = keys[next++], [lat, lon] = k.split(',');
+      try { res[k] = (await getJSON(`https://api.brightsky.dev/alerts?lat=${lat}&lon=${lon}`)).alerts || []; }
+      catch (e) { res[k] = []; }
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, worker));
+  return res;
+}
+
+function activeAlerts(cache, p) {
+  const out = [];
+  for (const a of cache[grid(p)] || []) {
+    const ev = a.event_de || '';
+    if (/HITZE|UV/i.test(ev)) continue;
+    const onset = a.onset || a.effective ? new Date(a.onset || a.effective) : null;
+    const expires = a.expires ? new Date(a.expires) : null;
+    if (onset && onset > p.eta) continue;
+    if (expires && expires < p.eta) continue;
+    out.push({
+      id: a.alert_id || a.id,
+      event: ev.charAt(0) + ev.slice(1).toLowerCase(),
+      headline: a.headline_de || ev,
+      text: a.description_de || '',
+      gilt: onset && expires ? span(onset, expires) : onset ? `ab ${fmt(onset)} Uhr, bis auf Weiteres` : 'unbekannt',
+      stufe: a.severity === 'minor' ? 1 : 2
+    });
+  }
+  return out;
+}
+
+// ---------- Kritische Abschnitte ----------
+function buildSegments(pts) {
+  const groups = []; let cur = null;
+  for (const p of pts) {
+    if (p.stufe > 0) { if (!cur) { cur = []; groups.push(cur); } cur.push(p); }
+    else cur = null;
+  }
+  return groups.map(ps => {
+    const worst = ps.reduce((w, p) => (p.stufe > w.stufe || (p.stufe === w.stufe && (p.temp ?? 99) < (w.temp ?? 99))) ? p : w);
+    const temps = ps.map(p => p.temp).filter(t => t !== null);
+    const warn = {}; ps.forEach(p => p.warnungen.forEach(w => { warn[w.id] = w; }));
+    const wins = ps.map(p => p.fenster).filter(Boolean);
+    return {
+      stufe: Math.max(...ps.map(p => p.stufe)),
+      km_von: ps[0].km, km_bis: ps[ps.length - 1].km,
+      zeit_von: ps[0].zeit, zeit_bis: ps[ps.length - 1].zeit,
+      temp_min: temps.length ? Math.min(...temps) : null,
+      gruende: [...new Set(ps.flatMap(p => p.gruende))],
+      strassen: [...new Set(ps.map(p => p.strasse).filter(Boolean))],
+      ort: '', lat: worst.lat, lon: worst.lon,
+      bounds: [[Math.min(...ps.map(p => p.lat)), Math.min(...ps.map(p => p.lon))],
+               [Math.max(...ps.map(p => p.lat)), Math.max(...ps.map(p => p.lon))]],
+      fenster: wins.length ? span(new Date(Math.min(...wins.map(w => w[0]))), new Date(Math.max(...wins.map(w => w[1])))) : null,
+      warnungen: Object.values(warn)
+    };
+  });
+}
+
+function parseDeparture() {
+  const now = new Date(), dv = $('datum').value, tv = $('abfahrt').value;
+  if (dv) {
+    const [y, m, d] = dv.split('-').map(Number);
+    const [hh, mm] = (tv || '08:00').split(':').map(Number);
+    const t = new Date(y, m - 1, d, hh, mm);
+    if (t - now > 7 * 864e5) throw new Error('Höchstens 7 Tage im Voraus möglich.');
+    return t < now ? now : t;
+  }
+  if (!tv) return now;
+  const [hh, mm] = tv.split(':').map(Number);
+  const t = new Date(); t.setHours(hh, mm, 0, 0);
+  if (t < now - 10 * 60000) t.setDate(t.getDate() + 1);
+  return t;
+}
+
+function dauer(m) {
+  if (m < 60) return `${m} min`;
+  const std = Math.floor(m / 60), rest = m % 60;
+  return rest ? `${std} h ${rest} min` : `${std} h`;
+}
+
+// ---------- Karte ----------
+const map = L.map('map').setView([50.08, 8.47], 9);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
+const layers = L.layerGroup().addTo(map);
+let data = null, current = 0, runId = 0;
+
+if ('ontouchstart' in window) {
+  map.dragging.disable();
+  let timer;
+  $('map').addEventListener('touchstart', e => {
+    const h = $('maphint');
+    if (e.touches.length === 1) {
+      h.classList.add('show'); clearTimeout(timer);
+      timer = setTimeout(() => h.classList.remove('show'), 1500);
+    } else h.classList.remove('show');
+  }, { passive: true });
+}
+
+// ---------- Prüfen ----------
+async function check() {
+  const von = $('von'), nachTxt = $('nach').value.trim();
+  if (!von.value.trim() || !nachTxt) { setStatus('Bitte Von und Nach ausfüllen.'); return; }
+  const my = ++runId;
+  $('checkBtn').disabled = true;
+  $('liste').innerHTML = ''; layers.clearLayers();
+  try {
+    if (/^standort$/i.test(von.value.trim())) await useGps();
+    const start = parseDeparture();
+    setStatus('Suche Orte …');
+    const a = await geocode(von.value.trim());
+    const b = await geocode(nachTxt);
+    setStatus('Berechne Routen …');
+    const routes = await getRoutes(a, b);
+    const all = [];
+    for (const r of routes) { r._pts = samplePoints(r.geometry.coordinates, r.duration, start); all.push(...r._pts); }
+    const lastEta = Math.max(...all.map(p => p.eta.getTime()));
+    setStatus('Hole Wetter und DWD-Warnungen …');
+    const [weather, alerts] = await Promise.all([fetchWeather(all, lastEta), fetchAlerts(all)]);
+    if (my !== runId) return;
+
+    let k = 0;
+    const out = routes.map((r, n) => {
+      const roads = roadIndex(r), routeKm = r.distance / 1000;
+      const pts = r._pts.map(p => {
+        const h = weather[k++].hourly;
+        const i = hourIndex(h, p.eta);
+        let { lvl, why, t } = assess(h, i);
+        const fenster = lvl > 0 ? riskWindow(h, i) : null;
+        const warns = activeAlerts(alerts, p);
+        warns.forEach(w => { lvl = Math.max(lvl, w.stufe); why.push('DWD: ' + w.event); });
+        return { lat: p.lat, lon: p.lon, km: p.km, zeit: hm(p.eta), temp: t, stufe: lvl, gruende: why,
+                 strasse: roadAt(roads, p.frac * routeKm), fenster,
+                 fenster_txt: fenster ? span(...fenster) : null, warnungen: warns };
+      });
+      return {
+        nr: n + 1, km: Math.round(routeKm * 10) / 10, minuten: Math.round(r.duration / 60),
+        schlimmste_stufe: Math.max(...pts.map(p => p.stufe)),
+        kritische_punkte: pts.filter(p => p.stufe === 2).length,
+        vorsicht_punkte: pts.filter(p => p.stufe === 1).length,
+        abschnitte: buildSegments(pts), punkte: pts, geometrie: r.geometry
+      };
+    });
+    out.sort((x, y) => x.schlimmste_stufe - y.schlimmste_stufe || x.kritische_punkte - y.kritische_punkte ||
+      x.vorsicht_punkte - y.vorsicht_punkte || x.minuten - y.minuten);
+    const d = start;
+    data = { routen: out };
+    setStatus(`Abfahrt ${WD[d.getDay()]} ${pad(d.getDate())}.${pad(d.getMonth() + 1)}. ${hm(d)} · ` +
+      `${out.length} Route(n) · Route antippen für Details`);
+    show(0);
+    fillPlaces(my);
+  } catch (e) {
+    if (my === runId) setStatus('Fehler: ' + e.message);
+  } finally {
+    if (my === runId) $('checkBtn').disabled = false;
+  }
+}
+
+async function fillPlaces(my) {
+  let budget = 8;
+  for (const r of data.routen) for (const s of r.abschnitte) {
+    if (budget-- <= 0 || my !== runId) return;
+    s.ort = await placeName(s.lat, s.lon);
+    if (my !== runId) return;
+    renderList();
+  }
+}
+
+// ---------- Anzeige ----------
+function segTitle(s) {
+  return [s.ort, s.strassen.join(' / ')].filter(Boolean).join(' · ') || `km ${s.km_von}`;
+}
+
+function segHtml(s, ri, si) {
+  const km = s.km_von === s.km_bis ? `km ${s.km_von}` : `km ${s.km_von}–${s.km_bis}`;
+  const zeit = s.zeit_von === s.zeit_bis ? `ca. ${s.zeit_von} Uhr` : `ca. ${s.zeit_von}–${s.zeit_bis} Uhr`;
+  const temp = s.temp_min != null ? ` · bis ${s.temp_min} °C` : '';
+  const warn = s.warnungen.map(w => `
+    <div class="warn"><b>⚠️ DWD: ${esc(w.headline)}</b><br>gilt ${esc(w.gilt)}
+      ${w.text ? `<details onclick="event.stopPropagation()"><summary>Warntext</summary>${esc(w.text)}</details>` : ''}
+    </div>`).join('');
+  return `<div class="seg" onclick="event.stopPropagation(); focusSeg(${ri}, ${si})">
+    <span class="dot" style="background:${COL[s.stufe]}"></span><b>${esc(segTitle(s))}</b>
+    <div class="det">${km} · ${zeit}${temp}</div>
+    <div>${s.gruende.map(esc).join(', ')}</div>
+    ${s.fenster ? `<div class="det">Laut Vorhersage kritisch: ${esc(s.fenster)}</div>` : ''}
+    ${warn}
+  </div>`;
+}
+
+function renderList() {
+  $('liste').innerHTML = data.routen.map((r, i) => {
+    let details = '';
+    if (i === current) details = r.abschnitte.length
+      ? r.abschnitte.map((s, si) => segHtml(s, i, si)).join('')
+      : '<div class="ok">Keine kritischen Stellen 👍</div>';
+    return `<div class="card ${i === current ? 'sel' : ''}" onclick="show(${i})">
+      <b>${i === 0 && data.routen.length > 1 ? '👍 ' : ''}Route ${i + 1}: ${dauer(r.minuten)} · ${r.km} km</b>
+      <span class="badge" style="background:${COL[r.schlimmste_stufe]}">${TXT[r.schlimmste_stufe]}</span>
+      <div class="det">${r.abschnitte.length} kritische Abschnitte · ${r.kritische_punkte} rot, ${r.vorsicht_punkte} orange</div>
+      ${details}
+    </div>`;
+  }).join('');
+}
+
+function pointPopup(p) {
+  let h = `<b>${p.zeit} Uhr</b> · km ${p.km}${p.strasse ? ' · ' + esc(p.strasse) : ''}<br>${p.temp ?? '?'} °C<br>`;
+  h += p.gruende.length ? p.gruende.map(esc).join(', ') : 'unauffällig';
+  if (p.fenster_txt) h += `<br><small>Kritisch: ${esc(p.fenster_txt)}</small>`;
+  p.warnungen.forEach(w => { h += `<br><small>⚠️ ${esc(w.event)}, gilt ${esc(w.gilt)}</small>`; });
+  return h;
+}
+
+function show(i) {
+  current = i;
+  renderList();
+  layers.clearLayers();
+  data.routen.forEach((r, j) => {
+    if (j !== i) L.polyline(r.geometrie.coordinates.map(c => [c[1], c[0]]),
+      { color: '#888', weight: 4, opacity: 0.6 }).addTo(layers);
+  });
+  const r = data.routen[i];
+  const line = L.polyline(r.geometrie.coordinates.map(c => [c[1], c[0]]), { color: '#1f6feb', weight: 6 }).addTo(layers);
+  r.punkte.forEach(p => {
+    L.circleMarker([p.lat, p.lon], { radius: p.stufe ? 8 : 5, color: '#fff', weight: 1,
+      fillColor: COL[p.stufe], fillOpacity: 1 }).bindPopup(pointPopup(p)).addTo(layers);
+  });
+  map.fitBounds(line.getBounds(), { padding: [20, 20] });
+}
+
+function focusSeg(ri, si) {
+  if (ri !== current) show(ri);
+  const s = data.routen[ri].abschnitte[si];
+  map.fitBounds(s.bounds, { maxZoom: 13, padding: [40, 40] });
+  L.popup().setLatLng([s.lat, s.lon]).setContent(
+    `<b>${esc(segTitle(s))}</b><br>${s.gruende.map(esc).join(', ')}` +
+    (s.fenster ? `<br><small>Kritisch: ${esc(s.fenster)}</small>` : '')).openOn(map);
+  $('map').scrollIntoView({ behavior: 'smooth' });
+}
+
+// ---------- Standort ----------
+function locate() {
+  return new Promise((resolve, reject) => {
+    if (!window.isSecureContext || !navigator.geolocation)
+      return reject(new Error('Standort ist hier nicht verfügbar.'));
+    navigator.geolocation.getCurrentPosition(p => resolve(p.coords),
+      e => reject(new Error(e.code === 1
+        ? 'Standortzugriff abgelehnt (Einstellungen › Datenschutz & Sicherheit › Ortungsdienste › Safari-Websites).'
+        : 'Standort konnte nicht ermittelt werden.')),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  });
+}
+
+async function useGps() {
+  setStatus('Ermittle Standort …');
+  const c = await locate();
+  $('von').value = `${c.latitude.toFixed(5)},${c.longitude.toFixed(5)}`;
+  $('von').dataset.gps = '1';
+  setStatus(`📍 Standort übernommen (± ${Math.round(c.accuracy)} m)`);
+}
+
+// ---------- Zuhause ----------
+function askHome() {
+  const h = prompt('Deine Heimatadresse (wird nur auf diesem Gerät gespeichert):', store.get('gc_home', ''));
+  if (h === null) return null;
+  store.set('gc_home', h.trim());
+  return h.trim();
+}
+
+// ---------- Favoriten ----------
+function favs() { return store.get('gc_favs', []); }
+
+function renderFavs() {
+  $('favs').innerHTML = favs().map((f, i) => `
+    <div class="chip">
+      <button onclick="useFav(${i})">⭐ ${esc(f.name)}</button>
+      <button class="x" onclick="delFav(${i})">✕</button>
+    </div>`).join('');
+}
+
+function useFav(i) {
+  const f = favs()[i]; if (!f) return;
+  $('von').value = f.von; $('nach').value = f.nach;
+  delete $('von').dataset.gps;
+  check();
+}
+
+function saveFav() {
+  let von = $('von').value.trim();
+  const nach = $('nach').value.trim();
+  if (!von || !nach) { setStatus('Erst Von und Nach ausfüllen.'); return; }
+  if ($('von').dataset.gps === '1') von = 'Standort';
+  const name = prompt('Name für diese Route?', `${von} → ${nach}`);
+  if (!name) return;
+  const list = favs().filter(f => f.name !== name);
+  list.push({ name, von, nach });
+  store.set('gc_favs', list);
+  renderFavs();
+}
+
+function delFav(i) {
+  const list = favs();
+  if (!list[i] || !confirm(`Favorit „${list[i].name}“ löschen?`)) return;
+  list.splice(i, 1);
+  store.set('gc_favs', list);
+  renderFavs();
+}
+
+// ---------- Knöpfe ----------
+$('checkBtn').onclick = check;
+$('favBtn').onclick = saveFav;
+$('swapBtn').onclick = () => {
+  const v = $('von').value; $('von').value = $('nach').value; $('nach').value = v;
+  delete $('von').dataset.gps;
+};
+$('gpsBtn').onclick = async () => { try { await useGps(); } catch (e) { setStatus(e.message); } };
+$('homeBtn').onclick = () => {
+  const h = store.get('gc_home', '') || askHome();
+  if (!h) return;
+  $('von').value = h; delete $('von').dataset.gps;
+  setStatus('🏠 Start: Zuhause');
+};
+$('homeEdit').onclick = e => { e.preventDefault(); if (askHome() !== null) setStatus('🏠 Heimatadresse gespeichert'); };
+$('von').addEventListener('input', () => { delete $('von').dataset.gps; });
+renderFavs();
+</script>
+</body>
+</html>
