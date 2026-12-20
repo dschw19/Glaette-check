@@ -1,1 +1,103 @@
-# Glaette-check
+# Glätte-Check
+
+Web-App, die für eine Strecke mehrere Routen holt und entlang jeder Route prüft, wo es zum Zeitpunkt der Durchfahrt glatt werden kann. Gedacht als Ergänzung zu Waze, das Glätte nicht berücksichtigt.
+
+**Aufruf:** https://dschw19.github.io/Glaette-check/
+**Code:** https://github.com/dschw19/Glaette-check (öffentlich)
+
+Die App läuft komplett im Browser des Handys. Es gibt keinen eigenen Server mehr: Das Handy fragt Routen, Wetter und Warnungen direkt bei den freien Diensten ab. Dadurch funktioniert sie überall (nicht nur im Heim-WLAN) und über https, also auch mit GPS.
+
+## Geschichte
+
+- Erste Version lief als Python/Flask-App auf **kuchenloch5** (Port 8090, systemd-Dienst).
+- GPS ging dort nur über https; ein Versuch mit eigenem Zertifikat (mkcert) war wegen der Einrichtung pro Gerät zu umständlich.
+- Dezember 2026: Umbau auf eine reine Browser-App auf GitHub Pages. Die Pi-Version wurde danach vollständig entfernt (Dienst, Ordner `/root/glaette-check`, mkcert).
+
+## Funktionen
+
+- Start und Ziel als Ort, Adresse oder Koordinate (`50.08,8.47`)
+- 📍 **Aktueller Standort** per GPS
+- 🏠 **Heimatadresse** mit einem Tipp ins Von-Feld; beim ersten Tipp fragt die App einmal danach (ändern über „Heimatadresse ändern“ unten auf der Seite)
+- ⇅ tauscht Start und Ziel
+- 📅 / 🕐 **Abfahrt planen:** Datum und Uhrzeit, bis 7 Tage im Voraus
+  - beides leer = jetzt
+  - nur Uhrzeit = heute (bzw. morgen, wenn schon vorbei)
+  - nur Datum = 8:00 Uhr an diesem Tag
+- ⭐ **Favoriten** speichern und löschen; ein Favorit mit GPS-Start wird als „Standort“ gespeichert und nutzt immer die aktuelle Position
+- Routen sortiert nach Sicherheit, sicherste oben (👍), Fahrzeit in h/min
+- Karte mit farbigen Prüfpunkten (grün / orange / rot)
+- Route antippen → Liste der **kritischen Abschnitte** mit Ort, Straße, km, Uhrzeit der Durchfahrt, Tiefsttemperatur, Grund und **Zeitfenster** laut Vorhersage
+- Abschnitt antippen → Karte springt hin
+- **Amtliche DWD-Warnungen** entlang der Strecke mit „gilt von … bis …“ und Warntext
+- Karte auf dem Handy: 1 Finger scrollt die Seite, 2 Finger bewegen die Karte
+
+### Datenschutz
+
+Heimatadresse und Favoriten stehen **nicht** im öffentlichen Code, sondern nur im Browser-Speicher (localStorage) des jeweiligen Geräts. Auf einem neuen Gerät oder nach dem Löschen der Website-Daten müssen sie neu eingegeben werden.
+
+## Als App auf den Home-Bildschirm
+
+1. Seite in **Safari** öffnen.
+2. Teilen-Symbol › **Zum Home-Bildschirm** › Hinzufügen.
+3. Die App startet dann im Vollbild mit eigenem Icon (Schneeflocke über Straße).
+
+Hinweis: Die Home-Bildschirm-App hat auf dem iPhone einen eigenen Speicher, getrennt von Safari. Heimatadresse und Favoriten dort einmal neu anlegen.
+
+## Datenquellen (alle kostenlos, ohne API-Key)
+
+| Zweck | Dienst |
+|---|---|
+| Ort → Koordinaten, Ortsnamen | Nominatim (OpenStreetMap), max. 1 Anfrage/Sekunde |
+| Routen inkl. Alternativen | OSRM Demo-Server (`router.project-osrm.org`) |
+| Wettervorhersage stündlich | Open-Meteo (für DE u. a. DWD-Modelle) |
+| Amtliche Unwetterwarnungen | Bright Sky (`api.brightsky.dev`, DWD-Daten, nur Deutschland) |
+| Kartenkacheln | OpenStreetMap, Leaflet 1.9.4 (unpkg) |
+
+Die Routen kommen von OSRM, nicht von Waze. Sie sind meist ähnlich, aber nicht identisch. Bei kurzen Strecken liefert OSRM oft nur eine Route.
+
+## Bewertungslogik
+
+Entlang jeder Route wird etwa alle 5 km (max. ~40 Punkte) das Wetter zur geschätzten Durchfahrtszeit geprüft.
+
+**Stufe 2 – Glättegefahr (rot):**
+- Gefrierender Regen/Niesel (Weathercode 56, 57, 66, 67)
+- Schneefall
+- Niederschlag bei ≤ 1 °C
+- Überfrierende Nässe: Niederschlag in den 3 Stunden davor und jetzt ≤ 0 °C Luft oder Boden
+
+**Stufe 1 – Vorsicht (orange):**
+- Bodenfrost (Boden ≤ 0 °C bei Luft ≤ 3 °C)
+- Reifglätte möglich (≤ 2 °C, Taupunktabstand ≤ 1 K)
+- Nass bei knapp über 0 °C (≤ 3 °C)
+
+**DWD-Warnungen:** Stufe „minor“ → orange, alles darüber → rot (Hitze/UV ausgeblendet).
+
+Grenzen: Vorhersagen ab ~3 Tagen werden grober. DWD-Warnungen erscheinen erst 1–2 Tage vorher.
+
+## Aufbau des Repos
+
+```
+Glaette-check/
+├── index.html            # komplette App (HTML, CSS, JavaScript in einer Datei)
+├── manifest.webmanifest  # App-Name, Farben, Icons für den Home-Bildschirm
+├── icon-180.png          # Apple-Touch-Icon
+├── icon-192.png
+├── icon-512.png
+└── README.md
+```
+
+GitHub Pages: Settings › Pages › Deploy from a branch › `main` / `(root)`.
+
+## Änderungen machen
+
+- Datei im Repo bearbeiten (auf github.com auf die Datei › Stift-Symbol) und committen.
+- GitHub baut die Seite automatisch neu, das dauert 1–2 Minuten (Status unter dem Reiter **Actions**).
+- Danach die App neu laden; auf dem Home-Bildschirm ggf. einmal schließen und neu öffnen.
+
+## Fehlerbehebung
+
+- **Seite zeigt 404 direkt nach dem Einschalten:** Pages-Build läuft noch, 1–2 Minuten warten (Reiter Actions).
+- **📍 meldet „abgelehnt“:** Einstellungen › Datenschutz & Sicherheit › Ortungsdienste › Safari-Websites › „Beim Verwenden der App“.
+- **„… antwortet mit Fehler 429“:** Ein freier Dienst bremst zu viele Anfragen, kurz warten und erneut prüfen.
+- **Nur eine Route:** Normal bei kurzen Strecken, OSRM liefert dann keine Alternativen.
+- **Heimatadresse/Favoriten weg:** Website-Daten wurden gelöscht oder anderes Gerät/Home-Bildschirm-App → neu anlegen.
