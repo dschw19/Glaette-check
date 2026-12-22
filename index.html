@@ -303,6 +303,20 @@ function activeAlerts(cache, p) {
   return out;
 }
 
+function makePoint(h, p, strasse, alerts) {
+  const i = hourIndex(h, p.eta);
+  let { lvl, why, t } = assess(h, i);
+  const fenster = lvl > 0 ? riskWindow(h, i) : null;
+  const warns = activeAlerts(alerts, p);
+  warns.forEach(w => { lvl = Math.max(lvl, w.stufe); why.push('DWD: ' + w.event); });
+  const iNow = hourIndex(h, new Date());
+  const tNow = h.temperature_2m[iNow];
+  return { lat: p.lat, lon: p.lon, km: p.km, zeit: hm(p.eta), temp: t, stufe: lvl, gruende: why,
+           code: h.weather_code[i], ort: '',
+           jetzt: { temp: tNow == null ? null : Math.round(tNow * 10) / 10, code: h.weather_code[iNow] },
+           strasse, fenster, fenster_txt: fenster ? span(...fenster) : null, warnungen: warns };
+}
+
 // ---------- Kritische Abschnitte ----------
 function buildSegments(pts) {
   const groups = []; let cur = null;
@@ -378,7 +392,7 @@ async function check() {
   if (!von.value.trim() || !nachTxt) { setStatus('Bitte Von und Nach ausfüllen.'); return; }
   const my = ++runId;
   $('checkBtn').disabled = true;
-  $('liste').innerHTML = ''; layers.clearLayers();
+  $('liste').innerHTML = ''; layers.clearLayers(); wxLayer.clearLayers(); data = null;
   try {
     if (/^standort$/i.test(von.value.trim())) await useGps();
     const start = parseDeparture();
@@ -397,34 +411,21 @@ async function check() {
     let k = 0;
     const out = routes.map((r, n) => {
       const roads = roadIndex(r), routeKm = r.distance / 1000;
-      const pts = r._pts.map(p => {
-        const h = weather[k++].hourly;
-        const i = hourIndex(h, p.eta);
-        let { lvl, why, t } = assess(h, i);
-        const fenster = lvl > 0 ? riskWindow(h, i) : null;
-        const warns = activeAlerts(alerts, p);
-        warns.forEach(w => { lvl = Math.max(lvl, w.stufe); why.push('DWD: ' + w.event); });
-        const iNow = hourIndex(h, new Date());
-        const tNow = h.temperature_2m[iNow];
-        return { lat: p.lat, lon: p.lon, km: p.km, zeit: hm(p.eta), temp: t, stufe: lvl, gruende: why,
-                 code: h.weather_code[i], ort: '',
-                 jetzt: { temp: tNow == null ? null : Math.round(tNow * 10) / 10, code: h.weather_code[iNow] },
-                 strasse: roadAt(roads, p.frac * routeKm), fenster,
-                 fenster_txt: fenster ? span(...fenster) : null, warnungen: warns };
-      });
+      const pts = r._pts.map(p => makePoint(weather[k++].hourly, p, roadAt(roads, p.frac * routeKm), alerts));
       return {
         nr: n + 1, km: Math.round(routeKm * 10) / 10, minuten: Math.round(r.duration / 60),
         schlimmste_stufe: Math.max(...pts.map(p => p.stufe)),
         kritische_punkte: pts.filter(p => p.stufe === 2).length,
         vorsicht_punkte: pts.filter(p => p.stufe === 1).length,
-        abschnitte: buildSegments(pts), punkte: pts, geometrie: r.geometry,
+        abschnitte: buildSegments(pts), punkte: pts, geometrie: r.geometry, roads, dauer_s: r.duration,
         ueberblick: overviewIdx(pts.length)
       };
     });
     out.sort((x, y) => x.schlimmste_stufe - y.schlimmste_stufe || x.kritische_punkte - y.kritische_punkte ||
       x.vorsicht_punkte - y.vorsicht_punkte || x.minuten - y.minuten);
     const d = start;
-    data = { routen: out };
+    data = { routen: out, start, lastEta, alerts };
+    for (const key in wxCache) delete wxCache[key];
     setStatus(`Abfahrt ${WD[d.getDay()]} ${pad(d.getDate())}.${pad(d.getMonth() + 1)}. ${hm(d)} · ` +
       `${out.length} Route(n) · Route antippen für Details`);
     show(0);
@@ -538,14 +539,103 @@ function show(i) {
     L.circleMarker([p.lat, p.lon], { radius: p.stufe ? 8 : 5, color: '#fff', weight: 1,
       fillColor: COL[p.stufe], fillOpacity: 1 }).bindPopup(() => pointPopup(p)).addTo(layers);
   });
-  r.ueberblick.forEach(ix => {
-    const p = r.punkte[ix], w = wx(p.code);
-    L.marker([p.lat, p.lon], {
-      icon: L.divIcon({ className: 'wxlabel', html: `<span>${w.icon} ${fmtT(p.temp)}</span>`,
-                        iconSize: null, iconAnchor: [-9, 13] })
-    }).bindPopup(() => pointPopup(p)).addTo(layers);
-  });
   map.fitBounds(line.getBounds(), { paddingTopLeft: [20, 30], paddingBottomRight: [60, 20] });
+  wxLayer.clearLayers();
+  scheduleWx();
+}
+
+// ---------- Wetter-Etiketten: immer bis zu 5 im sichtbaren Kartenausschnitt ----------
+const wxLayer = L.layerGroup().addTo(map);
+const wxCache = {};
+let wxTimer, wxReq = 0;
+
+// Route fein unterteilen (ca. alle 50 m), damit auch beim starken Reinzoomen Stellen im Bild liegen
+function routeDense(r) {
+  if (r.dense) return r.dense;
+  const c = r.geometrie.coordinates, d = [];
+  let km = 0;
+  const total = c.reduce((a, _, i) => i ? a + hav(c[i - 1], c[i]) : 0, 0);
+  const step = Math.max(0.05, total / 20000);
+  d.push({ lon: c[0][0], lat: c[0][1], km: 0 });
+  for (let i = 1; i < c.length; i++) {
+    const seg = hav(c[i - 1], c[i]), parts = Math.max(1, Math.ceil(seg / step));
+    for (let k = 1; k <= parts; k++) {
+      const f = k / parts;
+      d.push({ lon: c[i - 1][0] + (c[i][0] - c[i - 1][0]) * f, lat: c[i - 1][1] + (c[i][1] - c[i - 1][1]) * f, km: km + seg * f });
+    }
+    km += seg;
+  }
+  return (r.dense = d);
+}
+
+function scheduleWx() { clearTimeout(wxTimer); wxTimer = setTimeout(updateWxLabels, 300); }
+map.on('moveend', scheduleWx);
+
+function drawWx(items) {
+  wxLayer.clearLayers();
+  const seen = new Set();
+  for (const it of items) {
+    const p = it.p;
+    if (!p || seen.has(p)) continue;
+    seen.add(p);
+    const w = wx(p.code);
+    const col = p.stufe ? COL[p.stufe] : 'inherit';
+    L.marker([p.lat, p.lon], {
+      icon: L.divIcon({ className: 'wxlabel', iconSize: null, iconAnchor: [-9, 13],
+                        html: `<span>${w.icon} <b style="color:${col}">${fmtT(p.temp)}</b></span>` })
+    }).on('click', () => L.popup({ offset: [30, 0] }).setLatLng([p.lat, p.lon]).setContent(pointPopup(p)).openOn(map))
+      .addTo(wxLayer);
+  }
+}
+
+async function updateWxLabels() {
+  if (!data) return;
+  const ri = current, r = data.routen[ri], d = routeDense(r);
+  const total = d[d.length - 1].km || 1;
+  // nur Stellen, deren Etikett (rechts vom Punkt) noch ganz ins Bild passt
+  const size = map.getSize(), bnd = map.getBounds().pad(0.05);
+  const vis = [];
+  for (let i = 0; i < d.length; i++) {
+    if (!bnd.contains([d[i].lat, d[i].lon])) continue;
+    const pt = map.latLngToContainerPoint([d[i].lat, d[i].lon]);
+    if (pt.x >= 8 && pt.x <= size.x - 75 && pt.y >= 20 && pt.y <= size.y - 12) vis.push(i);
+  }
+  if (!vis.length) { wxLayer.clearLayers(); return; }
+
+  // 5 gleichmäßig verteilte Stellen auf dem sichtbaren Stück der Route
+  const k0 = d[vis[0]].km, k1 = d[vis[vis.length - 1]].km, n = Math.min(5, vis.length), picks = [];
+  for (let j = 0; j < n; j++) {
+    const t = n === 1 ? k0 : k0 + (k1 - k0) * j / (n - 1);
+    let best = vis[0], bd = Infinity;
+    for (const i of vis) { const dd = Math.abs(d[i].km - t); if (dd < bd) { bd = dd; best = i; } }
+    if (!picks.includes(best)) picks.push(best);
+  }
+
+  // Weit weg gezoomt: vorhandene Prüfpunkte nutzen. Nah dran: genaue Stelle nachladen.
+  const span = k1 - k0, tol = Math.min(1.5, span / 10);
+  const near = km => {
+    let best = null, bd = Infinity;
+    for (const p of r.punkte) { const dd = Math.abs(p.km - km); if (dd < bd) { bd = dd; best = p; } }
+    return bd <= tol ? best : null;
+  };
+  const my = ++wxReq;
+  const items = picks.map(di => ({ di, km: d[di].km, p: near(d[di].km) || wxCache[`${ri}:${di}`] || null }));
+  drawWx(items);
+
+  const missing = items.filter(it => !it.p);
+  if (!missing.length) return;
+  try {
+    const pts = missing.map(it => ({ lon: d[it.di].lon, lat: d[it.di].lat, km: Math.round(it.km * 10) / 10,
+      eta: new Date(data.start.getTime() + r.dauer_s * 1000 * it.km / total) }));
+    const w = await fetchWeather(pts, data.lastEta);
+    if (!data || data.routen[ri] !== r) return;
+    pts.forEach((p, k) => {
+      const obj = makePoint(w[k].hourly, p, roadAt(r.roads, p.km), data.alerts);
+      wxCache[`${ri}:${missing[k].di}`] = obj;
+      missing[k].p = obj;
+    });
+    if (my === wxReq) drawWx(items);
+  } catch (e) { /* Etiketten fehlen dann nur an diesen Stellen */ }
 }
 
 function focusPt(ri, ix) {
