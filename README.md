@@ -26,6 +26,7 @@ Die App läuft komplett im Browser des Handys. Es gibt keinen eigenen Server meh
 - ⭐ **Favoriten** speichern und löschen; ein Favorit mit GPS-Start wird als „Standort“ gespeichert und nutzt immer die aktuelle Position
 - Routen sortiert nach Sicherheit, sicherste oben (👍), Fahrzeit in h/min
 - Karte mit farbigen Prüfpunkten (grün / orange / rot)
+- **Wetter-Übersicht:** an bis zu 5 Punkten (Start … Ziel) Wettersymbol und Temperatur bei Durchfahrt – als Leiste in der Routenkarte und als Etikett auf der Karte; antippen zeigt Details inkl. „Jetzt dort“
 - Route antippen → Liste der **kritischen Abschnitte** mit Ort, Straße, km, Uhrzeit der Durchfahrt, Tiefsttemperatur, Grund und **Zeitfenster** laut Vorhersage
 - Abschnitt antippen → Karte springt hin
 - **Amtliche DWD-Warnungen** entlang der Strecke mit „gilt von … bis …“ und Warntext
