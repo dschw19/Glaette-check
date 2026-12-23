@@ -39,6 +39,8 @@
   .chip { display:flex; align-items:center; background:var(--card); border:1px solid #8884; border-radius:20px; overflow:hidden; }
   .chip button { border:none; border-radius:0; padding:8px 12px; background:none; }
   .chip .x { color:var(--mut); padding:8px 10px 8px 2px; }
+  #routeSel { width:100%; font-size:16px; padding:10px; border-radius:10px; border:1px solid #8884;
+              background:var(--card); color:var(--fg); font-family:inherit; margin-top:4px; }
   #status { color:var(--mut); font-size:14px; min-height:20px; margin:4px 0; }
   #map { height:50vh; border-radius:12px; margin:8px 0; scroll-margin-top:8px; position:relative; }
   .maphint { position:absolute; inset:0; z-index:1000; display:flex; align-items:center;
@@ -89,6 +91,7 @@
   <div class="row"><button class="go" id="checkBtn">Prüfen</button></div>
   <div class="row"><button id="favBtn">☆ Als Favorit speichern</button></div>
   <div id="status"></div>
+  <select id="routeSel" aria-label="Route auswählen" style="display:none"></select>
   <div id="map"><div class="maphint" id="maphint">Zum Verschieben der Karte zwei Finger benutzen</div></div>
   <div id="liste"></div>
   <div class="foot">
@@ -368,7 +371,7 @@ function dauer(m) {
 }
 
 // ---------- Karte ----------
-const map = L.map('map').setView([50.08, 8.47], 9);
+const map = L.map('map', { zoomSnap: 0.25 }).setView([50.08, 8.47], 9);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
 const layers = L.layerGroup().addTo(map);
@@ -393,6 +396,7 @@ async function check() {
   const my = ++runId;
   $('checkBtn').disabled = true;
   $('liste').innerHTML = ''; layers.clearLayers(); wxLayer.clearLayers(); data = null;
+  $('routeSel').style.display = 'none';
   try {
     if (/^standort$/i.test(von.value.trim())) await useGps();
     const start = parseDeparture();
@@ -529,10 +533,13 @@ function show(i) {
   current = i;
   renderList();
   layers.clearLayers();
+  // Nicht ausgewählte Routen nur schemenhaft; antippen wählt sie aus
   data.routen.forEach((r, j) => {
     if (j !== i) L.polyline(r.geometrie.coordinates.map(c => [c[1], c[0]]),
-      { color: '#888', weight: 4, opacity: 0.6 }).addTo(layers);
+      { color: '#8a8f98', weight: 5, opacity: 0.28, dashArray: '6 9' })
+      .on('click', () => show(j)).addTo(layers);
   });
+  renderRouteSel();
   const r = data.routen[i];
   const line = L.polyline(r.geometrie.coordinates.map(c => [c[1], c[0]]), { color: '#1f6feb', weight: 6 }).addTo(layers);
   r.punkte.forEach(p => {
@@ -638,6 +645,15 @@ async function updateWxLabels() {
   } catch (e) { /* Etiketten fehlen dann nur an diesen Stellen */ }
 }
 
+function renderRouteSel() {
+  const sel = $('routeSel');
+  if (!data || data.routen.length < 2) { sel.style.display = 'none'; return; }
+  sel.innerHTML = data.routen.map((r, i) =>
+    `<option value="${i}">${i === 0 ? '👍 ' : ''}Route ${i + 1}: ${dauer(r.minuten)} · ${r.km} km · ${TXT[r.schlimmste_stufe]}</option>`).join('');
+  sel.value = String(current);
+  sel.style.display = 'block';
+}
+
 function focusPt(ri, ix) {
   if (ri !== current) show(ri);
   const p = data.routen[ri].punkte[ix];
@@ -726,6 +742,7 @@ function delFav(i) {
 
 // ---------- Knöpfe ----------
 $('checkBtn').onclick = check;
+$('routeSel').onchange = e => show(+e.target.value);
 $('favBtn').onclick = saveFav;
 $('swapBtn').onclick = () => {
   const v = $('von').value; $('von').value = $('nach').value; $('nach').value = v;
