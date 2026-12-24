@@ -127,7 +127,7 @@
 </div>
 <script>
 'use strict';
-const VERSION = '2026-12-24.4';
+const VERSION = '2026-12-24.5';
 const $ = id => document.getElementById(id);
 const COL = ['#2e9e44', '#e69500', '#d62828'];
 const TXT = ['Frei', 'Vorsicht Glätte', 'Glättegefahr'];
@@ -354,15 +354,32 @@ function hourIndex(h, eta) {
 }
 
 // ---------- Amtliche DWD-Warnungen (Bright Sky) ----------
-const grid = p => `${(Math.round(p.lat * 10) / 10).toFixed(1)},${(Math.round(p.lon * 10) / 10).toFixed(1)}`;
+// Raster nur zum Zusammenfassen; abgefragt wird immer eine echte Stelle auf der Straße,
+// denn gerundete Koordinaten können im Meer oder in einer anderen Gemeinde liegen
+const grid = p => `${(Math.round(p.lat * 20) / 20).toFixed(2)},${(Math.round(p.lon * 20) / 20).toFixed(2)}`;
 
-// Ergebnis je Rasterfeld: Liste = abgefragt, null = Abruf fehlgeschlagen, false = nicht abgedeckt (Ausland)
+// Warnungen für eine Stelle; ist sie nicht direkt abgefragt, gilt die nächste abgefragte bis 12 km
+function dwdFuer(cache, p) {
+  const v = cache.res[grid(p)];
+  if (v || v === null) return v;
+  let best = null, bd = 12;
+  for (const k in cache.res) {
+    if (!cache.res[k]) continue;
+    const q = cache.pos[k], d = hav([p.lon, p.lat], [q.lon, q.lat]);
+    if (d < bd) { bd = d; best = cache.res[k]; }
+  }
+  return best || v;
+}
+
+// Ergebnis je Rasterfeld: Liste = abgefragt, null = Abruf fehlgeschlagen, false = dort gibt es keine DWD-Daten (z. B. Ausland)
 async function fetchAlerts(points) {
-  const keys = [...new Set(points.map(grid))], res = {};
+  const pos = {}, res = {};
+  for (const p of points) pos[grid(p)] ??= p;
+  const keys = Object.keys(pos);
   let next = 0;
   async function worker() {
     while (next < keys.length) {
-      const k = keys[next++], [lat, lon] = k.split(',');
+      const k = keys[next++], lat = pos[k].lat.toFixed(4), lon = pos[k].lon.toFixed(4);
       res[k] = null;
       for (let versuch = 0; versuch < 2; versuch++) {
         try {
@@ -373,12 +390,12 @@ async function fetchAlerts(points) {
     }
   }
   await Promise.all(Array.from({ length: 6 }, worker));
-  return res;
+  return { res, pos };
 }
 
 function activeAlerts(cache, p) {
   const out = [];
-  for (const a of cache[grid(p)] || []) {
+  for (const a of dwdFuer(cache, p) || []) {
     const ev = a.event_de || '';
     if (/HITZE|UV/i.test(ev)) continue;
     const onset = a.onset || a.effective ? new Date(a.onset || a.effective) : null;
@@ -407,7 +424,7 @@ function makePoint(h, p, strasse, alerts) {
   const iNow = hourIndex(h, new Date());
   const tNow = h.temperature_2m[iNow];
   const schwere = Math.max(0, ...warns.map(w => w.schwere));
-  return { schwere, rang: rang(lvl, schwere), unbekannt: t == null, dwd: alerts[grid(p)], hoehe: p.hoehe, kuppe: p.kuppe,
+  return { schwere, rang: rang(lvl, schwere), unbekannt: t == null, dwd: dwdFuer(alerts, p), hoehe: p.hoehe, kuppe: p.kuppe,
            lat: p.lat, lon: p.lon, km: p.km, zeit: hm(p.eta), temp: t, stufe: lvl, gruende: why,
            wetter: schwere > 0,
            code: h.weather_code[i], ort: '',
@@ -576,7 +593,7 @@ function renderHinweise() {
   const fehlt = pts.filter(p => p.dwd === null || p.dwd === undefined).length;
   if (fehlt) h.push(`<b>DWD-Warnungen ${fehlt === pts.length ? 'nicht verfügbar' : 'teilweise nicht verfügbar'}.</b> ` +
     'Amtliche Glätte- und Unwetterwarnungen können hier fehlen. Bitte später noch mal prüfen.');
-  if (pts.some(p => p.dwd === false)) h.push('Ein Teil der Strecke liegt außerhalb Deutschlands, dort gibt es keine DWD-Warnungen.');
+  if (pts.some(p => p.dwd === false)) h.push('Für einen Teil der Strecke liefert der DWD keine Warnungen, zum Beispiel im Ausland.');
   if (pts.some(p => p.unbekannt)) h.push('<b>Wettervorhersage unvollständig.</b> Graue Punkte konnten nicht geprüft werden.');
   if (!basis.hoehenOk) h.push('Höhenlagen konnten nicht abgefragt werden, einzelne Kuppen sind evtl. nicht geprüft.');
   $('hinweise').innerHTML = h.map(t => `<div class="hinw">⚠️ ${t}</div>`).join('');

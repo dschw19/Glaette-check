@@ -113,6 +113,7 @@ Die App prüft beim Öffnen selbst auf eine neue Version und lädt sich neu. Daf
 
 ## Fehlerbehebung
 
+- **„Für einen Teil der Strecke liefert der DWD keine Warnungen“:** Normal im Ausland. In Deutschland wird für Lücken die nächste abgefragte Stelle bis 12 km genommen.
 - **Seite zeigt 404 direkt nach dem Einschalten:** Pages-Build läuft noch, 1–2 Minuten warten (Reiter Actions).
 - **📍 meldet „abgelehnt“:** Einstellungen › Datenschutz & Sicherheit › Ortungsdienste › Safari-Websites › „Beim Verwenden der App“.
 - **„… antwortet mit Fehler 429“:** Ein freier Dienst bremst zu viele Anfragen, kurz warten und erneut prüfen.
