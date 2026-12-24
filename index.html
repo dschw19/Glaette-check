@@ -67,6 +67,7 @@
   .wxlabel span { display:inline-block; white-space:nowrap; background:var(--card); color:var(--fg);
                   border:1px solid #8886; border-radius:12px; padding:2px 7px; font-size:13px; font-weight:600;
                   box-shadow:0 1px 3px #0004; }
+  .wxlabel span.wl { color:#fff; border-color:#fff; }
   .foot { text-align:center; margin-top:20px; font-size:13px; color:var(--mut); }
   .foot a { color:var(--mut); }
 </style>
@@ -103,7 +104,14 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const COL = ['#2e9e44', '#e69500', '#d62828'];
-const TXT = ['Frei', 'Vorsicht', 'Glättegefahr'];
+const TXT = ['Frei', 'Vorsicht Glätte', 'Glättegefahr'];
+const WCOL = '#7c4dff';   // andere DWD-Warnungen (Sturm, Regen …), keine Glätte
+const farbe = x => x.stufe ? COL[x.stufe] : x.wetter ? WCOL : COL[0];
+// Nur diese DWD-Warnungen zählen als Glätte; reiner Frost höchstens als Vorsicht
+function glaetteStufe(ev, severity) {
+  if (/GLÄTTE|GLATT|SCHNEE|EISREGEN|GEFRIEREND/i.test(ev)) return severity === 'minor' ? 1 : 2;
+  return /FROST/i.test(ev) ? 1 : 0;
+}
 const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 const HOURLY = ['temperature_2m', 'dew_point_2m', 'precipitation', 'snowfall', 'weather_code', 'soil_temperature_0cm'];
 const WX = {
@@ -300,7 +308,7 @@ function activeAlerts(cache, p) {
       headline: a.headline_de || ev,
       text: a.description_de || '',
       gilt: onset && expires ? span(onset, expires) : onset ? `ab ${fmt(onset)} Uhr, bis auf Weiteres` : 'unbekannt',
-      stufe: a.severity === 'minor' ? 1 : 2
+      stufe: glaetteStufe(ev, a.severity)
     });
   }
   return out;
@@ -315,6 +323,7 @@ function makePoint(h, p, strasse, alerts) {
   const iNow = hourIndex(h, new Date());
   const tNow = h.temperature_2m[iNow];
   return { lat: p.lat, lon: p.lon, km: p.km, zeit: hm(p.eta), temp: t, stufe: lvl, gruende: why,
+           wetter: warns.some(w => !w.stufe),
            code: h.weather_code[i], ort: '',
            jetzt: { temp: tNow == null ? null : Math.round(tNow * 10) / 10, code: h.weather_code[iNow] },
            strasse, fenster, fenster_txt: fenster ? span(...fenster) : null, warnungen: warns };
@@ -322,10 +331,13 @@ function makePoint(h, p, strasse, alerts) {
 
 // ---------- Kritische Abschnitte ----------
 function buildSegments(pts) {
-  const groups = []; let cur = null;
+  // Glätte und andere Warnungen (Sturm, Regen …) werden getrennte Abschnitte
+  const groups = []; let cur = null, art = '';
   for (const p of pts) {
-    if (p.stufe > 0) { if (!cur) { cur = []; groups.push(cur); } cur.push(p); }
-    else cur = null;
+    const a = p.stufe > 0 ? 'glatt' : p.wetter ? 'wetter' : '';
+    if (a && a !== art) { cur = []; groups.push(cur); }
+    if (a) cur.push(p);
+    art = a;
   }
   return groups.map(ps => {
     const worst = ps.reduce((w, p) => (p.stufe > w.stufe || (p.stufe === w.stufe && (p.temp ?? 99) < (w.temp ?? 99))) ? p : w);
@@ -333,7 +345,8 @@ function buildSegments(pts) {
     const warn = {}; ps.forEach(p => p.warnungen.forEach(w => { warn[w.id] = w; }));
     const wins = ps.map(p => p.fenster).filter(Boolean);
     return {
-      stufe: Math.max(...ps.map(p => p.stufe)),
+      stufe: Math.max(...ps.map(p => p.stufe)), wetter: ps.some(p => p.wetter),
+      mitte: ps[Math.floor(ps.length / 2)],
       km_von: ps[0].km, km_bis: ps[ps.length - 1].km,
       zeit_von: ps[0].zeit, zeit_bis: ps[ps.length - 1].zeit,
       temp_min: temps.length ? Math.min(...temps) : null,
@@ -395,7 +408,7 @@ async function check() {
   if (!von.value.trim() || !nachTxt) { setStatus('Bitte Von und Nach ausfüllen.'); return; }
   const my = ++runId;
   $('checkBtn').disabled = true;
-  $('liste').innerHTML = ''; layers.clearLayers(); wxLayer.clearLayers(); data = null;
+  $('liste').innerHTML = ''; layers.clearLayers(); wxLayer.clearLayers(); warnLayer.clearLayers(); data = null;
   $('routeSel').style.display = 'none';
   try {
     if (/^standort$/i.test(von.value.trim())) await useGps();
@@ -421,12 +434,14 @@ async function check() {
         schlimmste_stufe: Math.max(...pts.map(p => p.stufe)),
         kritische_punkte: pts.filter(p => p.stufe === 2).length,
         vorsicht_punkte: pts.filter(p => p.stufe === 1).length,
+        wetter_punkte: pts.filter(p => p.wetter).length,
+        events: [...new Set(pts.flatMap(p => p.warnungen.filter(w => !w.stufe).map(w => w.event)))],
         abschnitte: buildSegments(pts), punkte: pts, geometrie: r.geometry, roads, dauer_s: r.duration,
         ueberblick: overviewIdx(pts.length)
       };
     });
     out.sort((x, y) => x.schlimmste_stufe - y.schlimmste_stufe || x.kritische_punkte - y.kritische_punkte ||
-      x.vorsicht_punkte - y.vorsicht_punkte || x.minuten - y.minuten);
+      x.vorsicht_punkte - y.vorsicht_punkte || x.wetter_punkte - y.wetter_punkte || x.minuten - y.minuten);
     const d = start;
     data = { routen: out, start, lastEta, alerts };
     for (const key in wxCache) delete wxCache[key];
@@ -478,14 +493,14 @@ function segHtml(s, ri, si) {
   const zeit = s.zeit_von === s.zeit_bis ? `ca. ${s.zeit_von} Uhr` : `ca. ${s.zeit_von}–${s.zeit_bis} Uhr`;
   const temp = s.temp_min != null ? ` · bis ${s.temp_min} °C` : '';
   const warn = s.warnungen.map(w => `
-    <div class="warn"><b>⚠️ DWD: ${esc(w.headline)}</b><br>gilt ${esc(w.gilt)}
+    <div class="warn" style="${w.stufe ? '' : `border-color:${WCOL};background:${WCOL}14`}"><b>⚠️ DWD: ${esc(w.headline)}</b><br>gilt ${esc(w.gilt)}
       ${w.text ? `<details onclick="event.stopPropagation()"><summary>Warntext</summary>${esc(w.text)}</details>` : ''}
     </div>`).join('');
   return `<div class="seg" onclick="event.stopPropagation(); focusSeg(${ri}, ${si})">
-    <span class="dot" style="background:${COL[s.stufe]}"></span><b>${esc(segTitle(s))}</b>
+    <span class="dot" style="background:${farbe(s)}"></span><b>${esc(segTitle(s))}</b>
     <div class="det">${km} · ${zeit}${temp}</div>
     <div>${s.gruende.map(esc).join(', ')}</div>
-    ${s.fenster ? `<div class="det">Laut Vorhersage kritisch: ${esc(s.fenster)}</div>` : ''}
+    ${s.fenster ? `<div class="det">Laut Vorhersage glatt: ${esc(s.fenster)}</div>` : ''}
     ${warn}
   </div>`;
 }
@@ -511,8 +526,9 @@ function renderList() {
       : '<div class="ok">Keine kritischen Stellen 👍</div>');
     return `<div class="card ${i === current ? 'sel' : ''}" onclick="show(${i})">
       <b>${i === 0 && data.routen.length > 1 ? '👍 ' : ''}Route ${i + 1}: ${dauer(r.minuten)} · ${r.km} km</b>
-      <span class="badge" style="background:${COL[r.schlimmste_stufe]}">${TXT[r.schlimmste_stufe]}</span>
-      <div class="det">${r.abschnitte.length} kritische Abschnitte · ${r.kritische_punkte} rot, ${r.vorsicht_punkte} orange</div>
+      <span class="badge" style="background:${COL[r.schlimmste_stufe]}">${r.schlimmste_stufe ? TXT[r.schlimmste_stufe] : 'Keine Glätte'}</span>
+      ${r.events.length ? `<div class="det" style="color:${WCOL};font-weight:600">⚠️ DWD: ${r.events.map(esc).join(', ')}</div>` : ''}
+      <div class="det">Abschnitte: ${r.abschnitte.filter(s => s.stufe).length} mit Glätte · ${r.abschnitte.filter(s => !s.stufe).length} mit anderer Warnung</div>
       ${details}
     </div>`;
   }).join('');
@@ -543,12 +559,13 @@ function show(i) {
   const r = data.routen[i];
   const line = L.polyline(r.geometrie.coordinates.map(c => [c[1], c[0]]), { color: '#1f6feb', weight: 6 }).addTo(layers);
   r.punkte.forEach(p => {
-    L.circleMarker([p.lat, p.lon], { radius: p.stufe ? 8 : 5, color: '#fff', weight: 1,
-      fillColor: COL[p.stufe], fillOpacity: 1 }).bindPopup(() => pointPopup(p)).addTo(layers);
+    L.circleMarker([p.lat, p.lon], { radius: p.stufe || p.wetter ? 8 : 5, color: '#fff', weight: 1,
+      fillColor: farbe(p), fillOpacity: 1 }).bindPopup(() => pointPopup(p)).addTo(layers);
   });
   map.fitBounds(line.getBounds(), { paddingTopLeft: [20, 30], paddingBottomRight: [60, 20] });
   wxLayer.clearLayers();
   scheduleWx();
+  drawWarnLabels();
 }
 
 // ---------- Wetter-Etiketten: immer bis zu 5 im sichtbaren Kartenausschnitt ----------
@@ -576,7 +593,25 @@ function routeDense(r) {
 }
 
 function scheduleWx() { clearTimeout(wxTimer); wxTimer = setTimeout(updateWxLabels, 300); }
-map.on('moveend', scheduleWx);
+map.on('moveend', () => { scheduleWx(); drawWarnLabels(); });
+
+// Schild mit dem Grund an jedem auffälligen Abschnitt (Glätte zuerst, max. 5)
+const warnLayer = L.layerGroup().addTo(map);
+function drawWarnLabels() {
+  warnLayer.clearLayers();
+  if (!data) return;
+  const segs = data.routen[current].abschnitte, used = [];
+  segs.map((s, si) => ({ s, si })).sort((a, b) => b.s.stufe - a.s.stufe).forEach(({ s, si }) => {
+    const m = s.mitte, pt = map.latLngToContainerPoint([m.lat, m.lon]);
+    if (used.length >= 5 || used.some(u => Math.abs(u.y - pt.y) < 26 && Math.abs(u.x - pt.x) < 150)) return;
+    used.push(pt);
+    const txt = (s.stufe ? s.gruende[0] : s.warnungen.map(w => w.event)[0]).replace('DWD: ', '');
+    const links = pt.x > 165;
+    L.marker([m.lat, m.lon], { zIndexOffset: 500, icon: L.divIcon({ className: 'wxlabel', iconSize: [0, 0],
+      html: `<span class="wl" style="background:${farbe(s)};transform:translate(${links ? 'calc(-100% - 11px)' : '11px'},${links ? '-50%' : '12px'})">⚠️ ${esc(txt)}</span>` }) })
+      .on('click', () => focusSeg(current, si)).addTo(warnLayer);
+  });
+}
 
 function drawWx(items) {
   wxLayer.clearLayers();
@@ -649,7 +684,7 @@ function renderRouteSel() {
   const sel = $('routeSel');
   if (!data || data.routen.length < 2) { sel.style.display = 'none'; return; }
   sel.innerHTML = data.routen.map((r, i) =>
-    `<option value="${i}">${i === 0 ? '👍 ' : ''}Route ${i + 1}: ${dauer(r.minuten)} · ${r.km} km · ${TXT[r.schlimmste_stufe]}</option>`).join('');
+    `<option value="${i}">${i === 0 ? '👍 ' : ''}Route ${i + 1}: ${dauer(r.minuten)} · ${Math.round(r.km)} km · ${['frei', 'Vorsicht', 'Glätte'][r.schlimmste_stufe]}${r.events.length ? ' ⚠️' : ''}</option>`).join('');
   sel.value = String(current);
   sel.style.display = 'block';
 }

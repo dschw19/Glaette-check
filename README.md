@@ -26,7 +26,7 @@ Die App läuft komplett im Browser des Handys. Es gibt keinen eigenen Server meh
 - ⭐ **Favoriten** speichern und löschen; ein Favorit mit GPS-Start wird als „Standort“ gespeichert und nutzt immer die aktuelle Position
 - Routen sortiert nach Sicherheit, sicherste oben (👍), Fahrzeit in h/min
 - Bei mehreren Routen: **Auswahlfeld** über der Karte zum Wechseln; nicht ausgewählte Routen sind nur schemenhaft (grau gestrichelt) zu sehen und lassen sich auch durch Antippen auswählen
-- Karte mit farbigen Prüfpunkten (grün / orange / rot)
+- Karte mit farbigen Prüfpunkten (grün / orange / rot = Glätte, lila = andere DWD-Warnung) und einem Schild mit dem Grund an auffälligen Abschnitten
 - **Wetter-Übersicht:** an bis zu 5 Punkten (Start … Ziel) Wettersymbol und Temperatur bei Durchfahrt – als Leiste in der Routenkarte; auf der Karte stehen immer bis zu 5 Wetter-Etiketten im sichtbaren Ausschnitt, auch beim Reinzoomen (fehlende Stellen werden bei Open-Meteo nachgeladen); antippen zeigt Details inkl. „Jetzt dort“
 - Route antippen → Liste der **kritischen Abschnitte** mit Ort, Straße, km, Uhrzeit der Durchfahrt, Tiefsttemperatur, Grund und **Zeitfenster** laut Vorhersage
 - Abschnitt antippen → Karte springt hin
@@ -72,7 +72,7 @@ Entlang jeder Route wird etwa alle 5 km (max. ~40 Punkte) das Wetter zur geschä
 - Reifglätte möglich (≤ 2 °C, Taupunktabstand ≤ 1 K)
 - Nass bei knapp über 0 °C (≤ 3 °C)
 
-**DWD-Warnungen:** Stufe „minor“ → orange, alles darüber → rot (Hitze/UV ausgeblendet).
+**DWD-Warnungen:** Nur Glätte, Glatteis, Schnee und Eisregen zählen als Glätte („minor“ → orange, alles darüber → rot), Frost höchstens als Vorsicht (orange). Alle anderen Warnungen (Sturm, Dauerregen, Gewitter …) erscheinen **lila** und eigenständig, ohne die Glätte-Einstufung zu ändern (Hitze/UV ausgeblendet).
 
 Grenzen: Vorhersagen ab ~3 Tagen werden grober. DWD-Warnungen erscheinen erst 1–2 Tage vorher.
 
