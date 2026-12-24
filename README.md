@@ -96,6 +96,8 @@ GitHub Pages: Settings › Pages › Deploy from a branch › `main` / `(root)`.
 - GitHub baut die Seite automatisch neu, das dauert 1–2 Minuten (Status unter dem Reiter **Actions**).
 - Danach die App neu laden; auf dem Home-Bildschirm ggf. einmal schließen und neu öffnen.
 
+Die App prüft beim Öffnen selbst auf eine neue Version und lädt sich neu. Dafür bei jeder Änderung `VERSION` in `index.html` hochzählen (steht unten auf der Seite).
+
 ## Fehlerbehebung
 
 - **Seite zeigt 404 direkt nach dem Einschalten:** Pages-Build läuft noch, 1–2 Minuten warten (Reiter Actions).

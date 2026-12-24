@@ -97,11 +97,12 @@
   <div id="liste"></div>
   <div class="foot">
     <a href="#" id="homeEdit">🏠 Heimatadresse ändern</a><br><br>
-    Daten: OpenStreetMap/Nominatim, OSRM, Open-Meteo, DWD über Bright Sky
+    Daten: OpenStreetMap/Nominatim, OSRM, Open-Meteo, DWD über Bright Sky<br>Version <span id="ver"></span>
   </div>
 </div>
 <script>
 'use strict';
+const VERSION = '2026-12-24.2';
 const $ = id => document.getElementById(id);
 const COL = ['#2e9e44', '#e69500', '#d62828'];
 const TXT = ['Frei', 'Vorsicht Glätte', 'Glättegefahr'];
@@ -793,6 +794,22 @@ $('homeBtn').onclick = () => {
 $('homeEdit').onclick = e => { e.preventDefault(); if (askHome() !== null) setStatus('🏠 Heimatadresse gespeichert'); };
 $('von').addEventListener('input', () => { delete $('von').dataset.gps; });
 renderFavs();
+
+// ---------- Selbst-Update: neue Version am Zwischenspeicher vorbei holen ----------
+$('ver').textContent = VERSION;
+async function checkUpdate() {
+  if (data || $('nach').value || $('checkBtn').disabled) return;   // laufende Eingaben nicht stören
+  try {
+    const html = await (await fetch(location.pathname, { cache: 'reload' })).text();
+    const m = html.match(/const VERSION = '([^']+)'/);
+    if (!m || m[1] === VERSION || sessionStorage.getItem('gc_upd') === m[1]) return;
+    if (data || $('nach').value || $('checkBtn').disabled) return;
+    sessionStorage.setItem('gc_upd', m[1]);   // höchstens ein Versuch je Version
+    location.reload();
+  } catch (e) {}
+}
+checkUpdate();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
 </script>
 </body>
 </html>
