@@ -115,8 +115,8 @@
   <div id="map"><div class="maphint" id="maphint">Zum Verschieben der Karte zwei Finger benutzen</div></div>
   <div id="legende" style="display:none">
     <span><i style="background:#2e9e44"></i>frei</span><span><i style="background:#e69500"></i>Vorsicht Glätte</span>
-    <span><i style="background:#d62828"></i>Glättegefahr</span><span><i style="background:#7c4dff"></i>andere Warnung</span>
-    <span><i style="background:#4a0d8f"></i>Unwetter</span><span><i style="background:#8a8f98"></i>keine Daten</span>
+    <span><i style="background:#d62828"></i>Glättegefahr</span><span><i style="background:#0d8dbd"></i>andere Warnung</span>
+    <span><i style="background:#8b2be2"></i>Unwetter</span><span><i style="background:#8a8f98"></i>keine Daten</span>
   </div>
   <a id="waze" class="waze" target="_blank" rel="noopener" style="display:none">🚗 Ziel in Waze öffnen<small>Waze berechnet die Route selbst, sie kann abweichen</small></a>
   <div id="liste"></div>
@@ -127,12 +127,12 @@
 </div>
 <script>
 'use strict';
-const VERSION = '2026-12-24.3';
+const VERSION = '2026-12-24.4';
 const $ = id => document.getElementById(id);
 const COL = ['#2e9e44', '#e69500', '#d62828'];
 const TXT = ['Frei', 'Vorsicht Glätte', 'Glättegefahr'];
-const WCOL = '#7c4dff';   // andere DWD-Warnungen (Sturm, Regen …), keine Glätte
-const UCOL = '#4a0d8f';   // Unwetterwarnung (DWD-Stufe severe/extreme)
+const WCOL = '#0d8dbd';   // andere DWD-Warnungen (Sturm, Regen …), keine Glätte
+const UCOL = '#8b2be2';   // Unwetterwarnung (DWD-Stufe severe/extreme)
 const farbe = x => x.stufe ? COL[x.stufe] : x.schwere >= 3 ? UCOL : x.schwere ? WCOL : x.unbekannt ? '#8a8f98' : COL[0];
 const SCHWERE = { minor: 1, moderate: 2, severe: 3, extreme: 4 };
 // Gemeinsame Rangfolge: 0 frei · 1 Wetterhinweis · 2 Vorsicht · 4 Glättegefahr/Unwetter · 5 extremes Unwetter
@@ -933,7 +933,7 @@ function renderRouteSel() {
   const sel = $('routeSel');
   if (!data || data.routen.length < 2) { sel.style.display = 'none'; return; }
   sel.innerHTML = data.routen.map((r, i) =>
-    `<option value="${i}">${i === 0 ? '👍 ' : ''}Route ${i + 1}: ${dauer(r.minuten)} · ${Math.round(r.km)} km · ${r.schlimmste_stufe || !r.luecke ? ['frei', 'Vorsicht', 'Glätte'][r.schlimmste_stufe] : 'lückenhaft'}${r.events.length ? ' ⚠️' : ''}</option>`).join('');
+    `<option value="${i}">${i === 0 ? '👍 ' : ''}Route ${i + 1}: ${dauer(r.minuten)} · ${Math.round(r.km)} km · ${[r.schlimmste_stufe ? ['', 'Vorsicht', 'Glätte'][r.schlimmste_stufe] : '', r.schwere >= 3 ? 'Unwetter' : r.schwere && !r.schlimmste_stufe ? 'Warnung' : ''].filter(Boolean).join(' + ') || (r.luecke ? 'lückenhaft' : 'frei')}</option>`).join('');
   sel.value = String(current);
   sel.style.display = 'block';
 }
