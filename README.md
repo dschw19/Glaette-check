@@ -24,7 +24,12 @@ Die App läuft komplett im Browser des Handys. Es gibt keinen eigenen Server meh
   - nur Uhrzeit = heute (bzw. morgen, wenn schon vorbei)
   - nur Datum = 8:00 Uhr an diesem Tag
 - ⭐ **Favoriten** speichern und löschen; ein Favorit mit GPS-Start wird als „Standort“ gespeichert und nutzt immer die aktuelle Position
-- Routen sortiert nach Sicherheit, sicherste oben (👍), Fahrzeit in h/min
+- **Adressvorschläge** beim Tippen (ab 3 Zeichen); ein gewählter Vorschlag nutzt die genaue Koordinate
+- **Beste Abfahrtszeit:** prüft die gewählte Route für bis zu 3 Stunden vor und 9 Stunden nach der Wunschzeit (nie in der Vergangenheit); Uhrzeit antippen wertet alles neu aus
+- **Ausfälle sichtbar:** fehlen DWD-Warnungen, Wetterdaten oder Höhenlagen, erscheint ein Hinweis, und die Route heißt „Nicht vollständig geprüft“ statt „Keine Glätte“
+- **Ziel in Waze öffnen** (Waze berechnet die Route selbst)
+- 🌉 **Brücken** in glatten Abschnitten werden benannt und ab Zoomstufe 10 auf der Karte gezeigt
+- Routen sortiert nach Sicherheit, sicherste oben (👍), Fahrzeit in h/min; Unwetterwarnungen zählen dabei so viel wie Glättegefahr
 - Bei mehreren Routen: **Auswahlfeld** über der Karte zum Wechseln; nicht ausgewählte Routen sind nur schemenhaft (grau gestrichelt) zu sehen und lassen sich auch durch Antippen auswählen
 - Karte mit farbigen Prüfpunkten (grün / orange / rot = Glätte, lila = andere DWD-Warnung) und einem Schild mit dem Grund an auffälligen Abschnitten
 - **Wetter-Übersicht:** an bis zu 5 Punkten (Start … Ziel) Wettersymbol und Temperatur bei Durchfahrt – als Leiste in der Routenkarte; auf der Karte stehen immer bis zu 5 Wetter-Etiketten im sichtbaren Ausschnitt, auch beim Reinzoomen (fehlende Stellen werden bei Open-Meteo nachgeladen); antippen zeigt Details inkl. „Jetzt dort“
@@ -51,6 +56,9 @@ Hinweis: Die Home-Bildschirm-App hat auf dem iPhone einen eigenen Speicher, getr
 |---|---|
 | Ort → Koordinaten, Ortsnamen | Nominatim (OpenStreetMap), max. 1 Anfrage/Sekunde |
 | Routen inkl. Alternativen | OSRM Demo-Server (`router.project-osrm.org`) |
+| Adressvorschläge beim Tippen | Photon (`photon.komoot.io`); Nominatim verbietet Autovervollständigung |
+| Höhenlagen | Open-Meteo Elevation API (90-m-Raster) |
+| Brücken in glatten Abschnitten | Overpass API (OpenStreetMap), max. 80 km je Route |
 | Wettervorhersage stündlich | Open-Meteo (für DE u. a. DWD-Modelle) |
 | Amtliche Unwetterwarnungen | Bright Sky (`api.brightsky.dev`, DWD-Daten, nur Deutschland) |
 | Kartenkacheln | OpenStreetMap, Leaflet 1.9.4 (unpkg) |
@@ -71,8 +79,13 @@ Entlang jeder Route wird etwa alle 5 km (max. ~40 Punkte) das Wetter zur geschä
 - Bodenfrost (Boden ≤ 0 °C bei Luft ≤ 3 °C)
 - Reifglätte möglich (≤ 2 °C, Taupunktabstand ≤ 1 K)
 - Nass bei knapp über 0 °C (≤ 3 °C)
+- Brücken können glatt sein: ≤ 2 °C nach Regen in den 3 Stunden davor, oder ≤ 3 °C bei Taupunktabstand ≤ 1 K
 
-**DWD-Warnungen:** Nur Glätte, Glatteis, Schnee und Eisregen zählen als Glätte („minor“ → orange, alles darüber → rot), Frost höchstens als Vorsicht (orange). Alle anderen Warnungen (Sturm, Dauerregen, Gewitter …) erscheinen **lila** und eigenständig, ohne die Glätte-Einstufung zu ändern (Hitze/UV ausgeblendet).
+**Kuppen:** Liegt zwischen zwei Prüfpunkten ein mindestens 60 m höherer Punkt, wird er zusätzlich geprüft (max. 8 je Route).
+
+**Rangfolge der Routen:** 1. schlimmste Einstufung (Glättegefahr = Unwetter „severe“ > Vorsicht Glätte = „moderate“ > „minor“ > frei; „extreme“ ganz oben), 2. betroffene Kilometer (auf 5 km gerundet), 3. Fahrzeit.
+
+**DWD-Warnungen:** Nur Glätte, Glatteis, Schnee und Eisregen zählen als Glätte („minor“ → orange, alles darüber → rot), Frost höchstens als Vorsicht (orange). Alle anderen Warnungen (Sturm, Dauerregen, Gewitter …) erscheinen **lila** und eigenständig, Unwetterwarnungen („severe“/„extreme“) **dunkelviolett**, ohne die Glätte-Einstufung zu ändern (Hitze/UV ausgeblendet).
 
 Grenzen: Vorhersagen ab ~3 Tagen werden grober. DWD-Warnungen erscheinen erst 1–2 Tage vorher.
 

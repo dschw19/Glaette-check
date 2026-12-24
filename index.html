@@ -68,6 +68,23 @@
                   border:1px solid #8886; border-radius:12px; padding:2px 7px; font-size:13px; font-weight:600;
                   box-shadow:0 1px 3px #0004; }
   .wxlabel span.wl { color:#fff; border-color:#fff; }
+  .sugwrap { position:relative; min-width:0; }
+  .sug { display:none; position:absolute; left:0; right:0; top:100%; z-index:2000; background:var(--card);
+         border:1px solid #8886; border-radius:10px; margin-top:4px; overflow:hidden; box-shadow:0 6px 20px #0004; }
+  .sug div { padding:11px 12px; font-size:15px; border-bottom:1px solid #8883; cursor:pointer; }
+  .sug div:last-child { border-bottom:none; }
+  .sug small { display:block; color:var(--mut); }
+  .hinw { background:#e6950022; border-left:3px solid #e69500; border-radius:6px; padding:8px 10px; margin:6px 0; font-size:14px; }
+  .zeit { background:var(--card); border-radius:12px; padding:10px 12px; margin:6px 0; }
+  .slots { display:flex; gap:5px; overflow-x:auto; margin-top:8px; padding-bottom:2px; }
+  .slot { flex:0 0 auto; color:#fff; border:3px solid transparent; border-radius:10px; padding:6px 8px; font-size:14px; font-weight:600; }
+  .slot.on { border-color:var(--fg); }
+  .slot small { display:block; font-weight:400; font-size:11px; }
+  #legende { display:none; flex-wrap:wrap; gap:4px 12px; font-size:12px; color:var(--mut); margin:4px 0 8px; }
+  #legende i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; }
+  .waze { display:block; text-align:center; background:var(--card); color:var(--fg); border:1px solid #8884;
+          border-radius:10px; padding:10px; margin-bottom:8px; text-decoration:none; font-weight:600; }
+  .waze small { display:block; font-weight:400; color:var(--mut); }
   .foot { text-align:center; margin-top:20px; font-size:13px; color:var(--mut); }
   .foot a { color:var(--mut); }
 </style>
@@ -77,12 +94,12 @@
   <h1>❄️ Glätte-Check</h1>
   <div id="favs"></div>
   <div class="row">
-    <input id="von" placeholder="Von (Ort oder Adresse)">
+    <div class="sugwrap"><input id="von" placeholder="Von (Ort oder Adresse)" autocomplete="off" autocorrect="off"><div class="sug" id="vonSug"></div></div>
     <button class="small" id="gpsBtn" title="Aktueller Standort">📍</button>
     <button class="small" id="homeBtn" title="Zuhause">🏠</button>
   </div>
   <div class="row">
-    <input id="nach" placeholder="Nach (Ort oder Adresse)">
+    <div class="sugwrap"><input id="nach" placeholder="Nach (Ort oder Adresse)" autocomplete="off" autocorrect="off"><div class="sug" id="nachSug"></div></div>
     <button class="small" id="swapBtn" title="Tauschen">⇅</button>
   </div>
   <div class="row">
@@ -92,22 +109,34 @@
   <div class="row"><button class="go" id="checkBtn">Prüfen</button></div>
   <div class="row"><button id="favBtn">☆ Als Favorit speichern</button></div>
   <div id="status"></div>
+  <div id="hinweise"></div>
+  <div id="zeiten"></div>
   <select id="routeSel" aria-label="Route auswählen" style="display:none"></select>
   <div id="map"><div class="maphint" id="maphint">Zum Verschieben der Karte zwei Finger benutzen</div></div>
+  <div id="legende" style="display:none">
+    <span><i style="background:#2e9e44"></i>frei</span><span><i style="background:#e69500"></i>Vorsicht Glätte</span>
+    <span><i style="background:#d62828"></i>Glättegefahr</span><span><i style="background:#7c4dff"></i>andere Warnung</span>
+    <span><i style="background:#4a0d8f"></i>Unwetter</span><span><i style="background:#8a8f98"></i>keine Daten</span>
+  </div>
+  <a id="waze" class="waze" target="_blank" rel="noopener" style="display:none">🚗 Ziel in Waze öffnen<small>Waze berechnet die Route selbst, sie kann abweichen</small></a>
   <div id="liste"></div>
   <div class="foot">
     <a href="#" id="homeEdit">🏠 Heimatadresse ändern</a><br><br>
-    Daten: OpenStreetMap/Nominatim, OSRM, Open-Meteo, DWD über Bright Sky<br>Version <span id="ver"></span>
+    Daten: OpenStreetMap/Nominatim, OSRM, Photon, Overpass, Open-Meteo, DWD über Bright Sky<br>Version <span id="ver"></span>
   </div>
 </div>
 <script>
 'use strict';
-const VERSION = '2026-12-24.2';
+const VERSION = '2026-12-24.3';
 const $ = id => document.getElementById(id);
 const COL = ['#2e9e44', '#e69500', '#d62828'];
 const TXT = ['Frei', 'Vorsicht Glätte', 'Glättegefahr'];
 const WCOL = '#7c4dff';   // andere DWD-Warnungen (Sturm, Regen …), keine Glätte
-const farbe = x => x.stufe ? COL[x.stufe] : x.wetter ? WCOL : COL[0];
+const UCOL = '#4a0d8f';   // Unwetterwarnung (DWD-Stufe severe/extreme)
+const farbe = x => x.stufe ? COL[x.stufe] : x.schwere >= 3 ? UCOL : x.schwere ? WCOL : x.unbekannt ? '#8a8f98' : COL[0];
+const SCHWERE = { minor: 1, moderate: 2, severe: 3, extreme: 4 };
+// Gemeinsame Rangfolge: 0 frei · 1 Wetterhinweis · 2 Vorsicht · 4 Glättegefahr/Unwetter · 5 extremes Unwetter
+const rang = (stufe, schwere) => Math.max([0, 2, 4][stufe], [0, 1, 2, 4, 5][schwere]);
 // Nur diese DWD-Warnungen zählen als Glätte; reiner Frost höchstens als Vorsicht
 function glaetteStufe(ev, severity) {
   if (/GLÄTTE|GLATT|SCHNEE|EISREGEN|GEFRIEREND/i.test(ev)) return severity === 'minor' ? 1 : 2;
@@ -145,10 +174,16 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 };
 
-async function getJSON(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${new URL(url).host} antwortet mit Fehler ${r.status}`);
-  return r.json();
+async function getJSON(url, { timeout = 20000, ...opt } = {}) {
+  const ab = new AbortController(), t = setTimeout(() => ab.abort(), timeout), host = new URL(url).host;
+  try {
+    const r = await fetch(url, { ...opt, signal: ab.signal });
+    if (!r.ok) throw Object.assign(new Error(`${host} antwortet mit Fehler ${r.status}`), { status: r.status });
+    return await r.json();
+  } catch (e) {
+    if (e.status) throw e;
+    throw new Error(ab.signal.aborted ? `${host} antwortet nicht` : `${host} ist nicht erreichbar`);
+  } finally { clearTimeout(t); }
 }
 
 // ---------- Nominatim (max. 1 Anfrage pro Sekunde) ----------
@@ -164,6 +199,8 @@ async function nominatim(path, params) {
 async function geocode(text) {
   const m = text.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
   if (m) return { lat: +m[1], lon: +m[2], name: text };
+  const g = store.get('gc_geo', {})[text];           // aus den Vorschlägen gewählt: genaue Koordinate
+  if (g) return { lat: g[0], lon: g[1], name: text };
   const hits = await nominatim('search', { q: text, limit: 1 });
   if (!hits.length) throw new Error('Ort nicht gefunden: ' + text);
   return { lat: +hits[0].lat, lon: +hits[0].lon, name: hits[0].display_name };
@@ -216,7 +253,7 @@ function hav(p, q) {
   return 6371 * 2 * Math.asin(Math.sqrt(d));
 }
 
-function samplePoints(coords, durS, start) {
+function samplePoints(coords) {
   const cum = [0];
   for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + hav(coords[i - 1], coords[i]));
   const total = cum[cum.length - 1] || 1;
@@ -228,15 +265,52 @@ function samplePoints(coords, durS, start) {
   for (const t of targets) {
     while (j < cum.length - 1 && cum[j] < t) j++;
     const frac = cum[j] / total;
-    pts.push({ lon: coords[j][0], lat: coords[j][1], km: Math.round(cum[j] * 10) / 10, frac,
-               eta: new Date(start.getTime() + durS * 1000 * frac) });
+    pts.push({ lon: coords[j][0], lat: coords[j][1], km: Math.round(cum[j] * 10) / 10, frac });
   }
   return pts;
 }
 
+// ---------- Höhenlagen: Kuppen zwischen den Prüfpunkten zusätzlich prüfen ----------
+const elevCache = {};
+const ek = c => `${c[1].toFixed(2)},${c[0].toFixed(2)}`;
+async function addSummits(routes) {
+  const want = {};
+  for (const r of routes) {
+    const c = r.geometry.coordinates;
+    let km = 0; const total = r.distance / 1000, step = Math.max(2, total / 70);
+    r._elev = []; let next = 0;
+    for (let i = 0; i < c.length; i++) {
+      if (i) km += hav(c[i - 1], c[i]);
+      if (km >= next || i === c.length - 1) { r._elev.push({ c: c[i], km }); next = km + step; want[ek(c[i])] = c[i]; }
+    }
+    r._len = km || 1;
+  }
+  const keys = Object.keys(want).filter(k => !(k in elevCache));
+  const packs = []; for (let i = 0; i < keys.length; i += 100) packs.push(keys.slice(i, i + 100));
+  await Promise.all(packs.map(async ks => {
+    const d = await getJSON('https://api.open-meteo.com/v1/elevation?' + new URLSearchParams({
+      latitude: ks.map(k => want[k][1].toFixed(3)).join(','), longitude: ks.map(k => want[k][0].toFixed(3)).join(',') }), { timeout: 8000 });
+    ks.forEach((k, i) => { elevCache[k] = d.elevation[i]; });
+  }));
+  for (const r of routes) {
+    const el = r._elev.map(e => ({ ...e, h: elevCache[ek(e.c)] }));
+    const at = km => el.reduce((b, e) => Math.abs(e.km - km) < Math.abs(b.km - km) ? e : b).h;
+    r._max = Math.max(...el.map(e => e.h));
+    const extra = [];
+    for (let i = 1; i < r._pts.length; i++) {
+      const a = r._pts[i - 1], b = r._pts[i];
+      const top = el.filter(e => e.km > a.km + 1 && e.km < b.km - 1).sort((x, y) => y.h - x.h)[0];
+      const ueber = top ? top.h - Math.max(at(a.km), at(b.km)) : 0;
+      if (ueber >= 60) extra.push({ ueber, p: { lon: top.c[0], lat: top.c[1], km: Math.round(top.km * 10) / 10, frac: top.km / r._len, kuppe: true } });
+    }
+    r._pts.push(...extra.sort((x, y) => y.ueber - x.ueber).slice(0, 8).map(e => e.p));
+    r._pts.sort((x, y) => x.km - y.km);
+  }
+}
+
 // ---------- Wetter (Open-Meteo) ----------
 async function fetchWeather(points, lastEta) {
-  const days = Math.min(9, Math.max(2, Math.ceil((lastEta - Date.now()) / 864e5) + 2));
+  const days = Math.min(10, Math.max(2, Math.ceil((lastEta - Date.now()) / 864e5) + 2));
   const d = await getJSON('https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({
     latitude: points.map(p => p.lat.toFixed(3)).join(','),
     longitude: points.map(p => p.lon.toFixed(3)).join(','),
@@ -261,6 +335,8 @@ function assess(h, i) {
   if (has(soil) && soil <= 0 && has(t) && t <= 3) mark(1, 'Bodenfrost');
   if (has(t) && has(dew) && t <= 2 && (t - dew) <= 1) mark(1, 'Reifglätte möglich');
   if (lvl === 0 && p > 0 && has(t) && t <= 3) mark(1, 'Nass knapp über 0 °C');
+  // Brücken kühlen schneller aus als die übrige Straße
+  if (lvl === 0 && has(t) && ((t <= 2 && pPrev > 0) || (t <= 3 && has(dew) && t - dew <= 1))) mark(1, 'Brücken können glatt sein');
   return { lvl, why, t: has(t) ? Math.round(t * 10) / 10 : null };
 }
 
@@ -280,14 +356,20 @@ function hourIndex(h, eta) {
 // ---------- Amtliche DWD-Warnungen (Bright Sky) ----------
 const grid = p => `${(Math.round(p.lat * 10) / 10).toFixed(1)},${(Math.round(p.lon * 10) / 10).toFixed(1)}`;
 
+// Ergebnis je Rasterfeld: Liste = abgefragt, null = Abruf fehlgeschlagen, false = nicht abgedeckt (Ausland)
 async function fetchAlerts(points) {
   const keys = [...new Set(points.map(grid))], res = {};
   let next = 0;
   async function worker() {
     while (next < keys.length) {
       const k = keys[next++], [lat, lon] = k.split(',');
-      try { res[k] = (await getJSON(`https://api.brightsky.dev/alerts?lat=${lat}&lon=${lon}`)).alerts || []; }
-      catch (e) { res[k] = []; }
+      res[k] = null;
+      for (let versuch = 0; versuch < 2; versuch++) {
+        try {
+          const d = await getJSON(`https://api.brightsky.dev/alerts?lat=${lat}&lon=${lon}`, { timeout: 10000 });
+          res[k] = Array.isArray(d.alerts) ? d.alerts : null; break;
+        } catch (e) { if (e.status === 404) { res[k] = false; break; } }
+      }
     }
   }
   await Promise.all(Array.from({ length: 6 }, worker));
@@ -309,7 +391,8 @@ function activeAlerts(cache, p) {
       headline: a.headline_de || ev,
       text: a.description_de || '',
       gilt: onset && expires ? span(onset, expires) : onset ? `ab ${fmt(onset)} Uhr, bis auf Weiteres` : 'unbekannt',
-      stufe: glaetteStufe(ev, a.severity)
+      stufe: glaetteStufe(ev, a.severity),
+      schwere: glaetteStufe(ev, a.severity) ? 0 : (SCHWERE[a.severity] || 2)
     });
   }
   return out;
@@ -323,8 +406,10 @@ function makePoint(h, p, strasse, alerts) {
   warns.forEach(w => { lvl = Math.max(lvl, w.stufe); why.push('DWD: ' + w.event); });
   const iNow = hourIndex(h, new Date());
   const tNow = h.temperature_2m[iNow];
-  return { lat: p.lat, lon: p.lon, km: p.km, zeit: hm(p.eta), temp: t, stufe: lvl, gruende: why,
-           wetter: warns.some(w => !w.stufe),
+  const schwere = Math.max(0, ...warns.map(w => w.schwere));
+  return { schwere, rang: rang(lvl, schwere), unbekannt: t == null, dwd: alerts[grid(p)], hoehe: p.hoehe, kuppe: p.kuppe,
+           lat: p.lat, lon: p.lon, km: p.km, zeit: hm(p.eta), temp: t, stufe: lvl, gruende: why,
+           wetter: schwere > 0,
            code: h.weather_code[i], ort: '',
            jetzt: { temp: tNow == null ? null : Math.round(tNow * 10) / 10, code: h.weather_code[iNow] },
            strasse, fenster, fenster_txt: fenster ? span(...fenster) : null, warnungen: warns };
@@ -346,8 +431,8 @@ function buildSegments(pts) {
     const warn = {}; ps.forEach(p => p.warnungen.forEach(w => { warn[w.id] = w; }));
     const wins = ps.map(p => p.fenster).filter(Boolean);
     return {
-      stufe: Math.max(...ps.map(p => p.stufe)), wetter: ps.some(p => p.wetter),
-      mitte: ps[Math.floor(ps.length / 2)],
+      stufe: Math.max(...ps.map(p => p.stufe)), wetter: ps.some(p => p.wetter), schwere: Math.max(...ps.map(p => p.schwere)),
+      mitte: ps[Math.floor(ps.length / 2)], hoehe: Math.max(...ps.map(p => p.hoehe ?? -99)),
       km_von: ps[0].km, km_bis: ps[ps.length - 1].km,
       zeit_von: ps[0].zeit, zeit_bis: ps[ps.length - 1].zeit,
       temp_min: temps.length ? Math.min(...temps) : null,
@@ -409,7 +494,9 @@ async function check() {
   if (!von.value.trim() || !nachTxt) { setStatus('Bitte Von und Nach ausfüllen.'); return; }
   const my = ++runId;
   $('checkBtn').disabled = true;
-  $('liste').innerHTML = ''; layers.clearLayers(); wxLayer.clearLayers(); warnLayer.clearLayers(); data = null;
+  $('liste').innerHTML = ''; layers.clearLayers(); wxLayer.clearLayers(); warnLayer.clearLayers(); brueckenLayer.clearLayers(); data = null;
+  ['hinweise', 'zeiten'].forEach(x => { $(x).innerHTML = ''; });
+  ['waze', 'legende'].forEach(x => { $(x).style.display = 'none'; });
   $('routeSel').style.display = 'none';
   try {
     if (/^standort$/i.test(von.value.trim())) await useGps();
@@ -419,43 +506,200 @@ async function check() {
     const b = await geocode(nachTxt);
     setStatus('Berechne Routen …');
     const routes = await getRoutes(a, b);
-    const all = [];
-    for (const r of routes) { r._pts = samplePoints(r.geometry.coordinates, r.duration, start); all.push(...r._pts); }
-    const lastEta = Math.max(...all.map(p => p.eta.getTime()));
+    for (const r of routes) r._pts = samplePoints(r.geometry.coordinates);
+    let hoehenOk = true;
+    setStatus('Prüfe Höhenlagen …');
+    try { await addSummits(routes); } catch (e) { hoehenOk = false; }
+    const all = routes.flatMap(r => r._pts);
+    const lastEta = start.getTime() + FENSTER * 36e5 + Math.max(...routes.map(r => r.duration)) * 1000;
     setStatus('Hole Wetter und DWD-Warnungen …');
     const [weather, alerts] = await Promise.all([fetchWeather(all, lastEta), fetchAlerts(all)]);
     if (my !== runId) return;
-
-    let k = 0;
-    const out = routes.map((r, n) => {
-      const roads = roadIndex(r), routeKm = r.distance / 1000;
-      const pts = r._pts.map(p => makePoint(weather[k++].hourly, p, roadAt(roads, p.frac * routeKm), alerts));
-      return {
-        nr: n + 1, km: Math.round(routeKm * 10) / 10, minuten: Math.round(r.duration / 60),
-        schlimmste_stufe: Math.max(...pts.map(p => p.stufe)),
-        kritische_punkte: pts.filter(p => p.stufe === 2).length,
-        vorsicht_punkte: pts.filter(p => p.stufe === 1).length,
-        wetter_punkte: pts.filter(p => p.wetter).length,
-        events: [...new Set(pts.flatMap(p => p.warnungen.filter(w => !w.stufe).map(w => w.event)))],
-        abschnitte: buildSegments(pts), punkte: pts, geometrie: r.geometry, roads, dauer_s: r.duration,
-        ueberblick: overviewIdx(pts.length)
-      };
-    });
-    out.sort((x, y) => x.schlimmste_stufe - y.schlimmste_stufe || x.kritische_punkte - y.kritische_punkte ||
-      x.vorsicht_punkte - y.vorsicht_punkte || x.wetter_punkte - y.wetter_punkte || x.minuten - y.minuten);
-    const d = start;
-    data = { routen: out, start, lastEta, alerts };
-    for (const key in wxCache) delete wxCache[key];
-    setStatus(`Abfahrt ${WD[d.getDay()]} ${pad(d.getDate())}.${pad(d.getMonth() + 1)}. ${hm(d)} · ` +
-      `${out.length} Route(n) · Route antippen für Details`);
-    show(0);
-    fillPlaces(my);
+    all.forEach((p, i) => { p.h = weather[i].hourly; p.hoehe = weather[i].elevation ?? null; });
+    basis = { routes, alerts, lastEta, ziel: b, hoehenOk, wunsch: start };
+    evaluate(start);
   } catch (e) {
     if (my === runId) setStatus('Fehler: ' + e.message);
   } finally {
-    if (my === runId) $('checkBtn').disabled = false;
+    if (my === runId || data) $('checkBtn').disabled = false;
   }
 }
+
+// ---------- Auswerten (auch für andere Abfahrtszeiten, ohne neue Abfragen) ----------
+const FENSTER = 9;      // so viele Stunden nach der Wunschzeit werden mitgeprüft
+let basis = null;
+const mitEta = (r, p, start) => ({ ...p, eta: new Date(start.getTime() + r.duration * 1000 * p.frac) });
+
+// Strecke (km), die jeder Prüfpunkt vertritt
+function anteile(pts) {
+  return pts.map((p, i) => ((pts[i + 1] || p).km - (pts[i - 1] || p).km) / 2);
+}
+function kennzahlen(pts) {
+  const an = anteile(pts), summe = min => pts.reduce((s, p, i) => s + (p.rang >= min ? an[i] : 0), 0);
+  return { rang: Math.max(...pts.map(p => p.rang)), km4: summe(4), km2: summe(2), km1: summe(1) };
+}
+// Gefährlichste Einstufung zuerst, dann betroffene Strecke (auf 5 km genau), dann Fahrzeit
+const r5 = x => Math.round(x / 5);
+const vergleich = (x, y) => x.rang - y.rang || r5(x.km4) - r5(y.km4) || r5(x.km2) - r5(y.km2);
+
+function evaluate(start) {
+  const my = ++runId, alt = data ? data.routen[current].nr : null;
+  const out = basis.routes.map((r, n) => {
+    const roads = r._roads || (r._roads = roadIndex(r)), routeKm = r.distance / 1000;
+    const pts = r._pts.map(p => makePoint(p.h, mitEta(r, p, start), roadAt(roads, p.frac * routeKm), basis.alerts));
+    return {
+      nr: n + 1, basis: r, km: Math.round(routeKm * 10) / 10, minuten: Math.round(r.duration / 60),
+      schlimmste_stufe: Math.max(...pts.map(p => p.stufe)), schwere: Math.max(...pts.map(p => p.schwere)),
+      kz: kennzahlen(pts), max: r._max,
+      luecke: pts.some(p => p.unbekannt || p.dwd === null || p.dwd === undefined),
+      events: [...new Set(pts.flatMap(p => p.warnungen.filter(w => !w.stufe).map(w => (w.schwere >= 3 ? 'Unwetter: ' : '') + w.event)))],
+      abschnitte: buildSegments(pts), punkte: pts, geometrie: r.geometry, roads, dauer_s: r.duration,
+      ueberblick: overviewIdx(pts.length)
+    };
+  });
+  out.sort((x, y) => vergleich(x.kz, y.kz) || x.minuten - y.minuten);
+  data = { routen: out, start, lastEta: basis.lastEta, alerts: basis.alerts };
+  for (const key in wxCache) delete wxCache[key];
+  setStatus(`Abfahrt ${WD[start.getDay()]} ${pad(start.getDate())}.${pad(start.getMonth() + 1)}. ${hm(start)} · ` +
+    `${out.length} Route(n) · Route antippen für Details`);
+  $('waze').href = `https://waze.com/ul?ll=${basis.ziel.lat.toFixed(6)}%2C${basis.ziel.lon.toFixed(6)}&navigate=yes`;
+  $('waze').style.display = 'block';
+  $('legende').style.display = 'flex';
+  renderHinweise();
+  show(alt ? out.findIndex(r => r.nr === alt) : 0);
+  fillPlaces(my);
+}
+
+// ---------- Ausfälle sichtbar machen ----------
+function renderHinweise() {
+  const pts = data.routen.flatMap(r => r.punkte), h = [];
+  const fehlt = pts.filter(p => p.dwd === null || p.dwd === undefined).length;
+  if (fehlt) h.push(`<b>DWD-Warnungen ${fehlt === pts.length ? 'nicht verfügbar' : 'teilweise nicht verfügbar'}.</b> ` +
+    'Amtliche Glätte- und Unwetterwarnungen können hier fehlen. Bitte später noch mal prüfen.');
+  if (pts.some(p => p.dwd === false)) h.push('Ein Teil der Strecke liegt außerhalb Deutschlands, dort gibt es keine DWD-Warnungen.');
+  if (pts.some(p => p.unbekannt)) h.push('<b>Wettervorhersage unvollständig.</b> Graue Punkte konnten nicht geprüft werden.');
+  if (!basis.hoehenOk) h.push('Höhenlagen konnten nicht abgefragt werden, einzelne Kuppen sind evtl. nicht geprüft.');
+  $('hinweise').innerHTML = h.map(t => `<div class="hinw">⚠️ ${t}</div>`).join('');
+}
+
+// ---------- Beste Abfahrtszeit ----------
+function slotListe() {
+  const w = basis.wunsch.getTime(), jetzt = Date.now(), l = [w];
+  const voll = Math.ceil((w - 3 * 36e5) / 36e5) * 36e5;
+  for (let t = voll; t <= w + FENSTER * 36e5; t += 36e5)
+    if (t >= jetzt && t <= jetzt + 7 * 864e5 && Math.abs(t - w) >= 10 * 60000) l.push(t);
+  return l.sort((a, b) => a - b).map(t => new Date(t));
+}
+
+function renderZeiten() {
+  const r = data.routen[current], b = r.basis;
+  const slots = slotListe().map(t => {
+    const pts = b._pts.map(p => makePoint(p.h, mitEta(b, p, t), '', basis.alerts));
+    const kz = kennzahlen(pts);
+    return { t, kz, stufe: Math.max(...pts.map(p => p.stufe)), schwere: Math.max(...pts.map(p => p.schwere)), unbekannt: pts.some(p => p.unbekannt) };
+  });
+  const on = data.start.getTime(), jetzt = slots.find(s => s.t.getTime() === on) || slots[0];
+  const sicher = slots.filter(s => !s.unbekannt);
+  const best = sicher.slice().sort((x, y) => vergleich(x.kz, y.kz) || Math.abs(x.t - on) - Math.abs(y.t - on))[0];
+  const wort = s => s.stufe === 2 ? 'Glättegefahr' : s.schwere >= 3 ? 'Unwetterwarnung' : s.stufe ? 'Vorsicht Glätte' : s.schwere ? 'Wetterwarnung' : 'frei';
+  const von = slots[0].t, bis = slots[slots.length - 1].t;
+  let text;
+  if (!best) text = 'Dafür fehlen gerade Wetterdaten.';
+  else if (jetzt.kz.rang === 0 && !jetzt.unbekannt) text = r.luecke ? 'Laut Wettervorhersage frei, die DWD-Warnungen fehlen aber.' : '✅ Um diese Zeit ist auf der Route nichts vorhergesagt.';
+  else if (vergleich(best.kz, jetzt.kz) < 0)
+    text = `💡 Besser um <b>${fmt(best.t)} Uhr</b>: ${wort(best)}${best.kz.rang === jetzt.kz.rang ? ', aber auf kürzerer Strecke' : ''}.`;
+  else text = `Zwischen ${fmt(von)} und ${fmt(bis)} Uhr wird es nicht besser.`;
+  $('zeiten').innerHTML = `<div class="zeit"><b>Beste Abfahrtszeit</b> <span class="det">Route ${current + 1}</span><div>${text}</div>
+    <div class="slots">${slots.map(s => `<button class="slot ${s === jetzt ? 'on' : ''}" style="background:${farbe(s)}"
+      onclick="waehleZeit(${s.t.getTime()})">${hm(s.t)}<small>${WD[s.t.getDay()]} · ${s.stufe === 2 ? 'Glätte' : s.stufe ? 'Vorsicht' : s.schwere >= 3 ? 'Unwetter' : s.schwere ? 'Warnung' : s.unbekannt ? '?' : 'frei'}</small></button>`).join('')}</div></div>`;
+  const el = document.querySelector('.slot.on');
+  if (el) el.parentNode.scrollLeft = el.offsetLeft - el.parentNode.offsetLeft - 60;
+}
+
+function waehleZeit(ms) {
+  const t = new Date(ms);
+  $('datum').value = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+  $('abfahrt').value = hm(t);
+  evaluate(t);
+}
+
+// ---------- Brücken in glatten Abschnitten benennen (OpenStreetMap/Overpass) ----------
+function vereinfachen(c, tol = 8) {          // Douglas-Peucker, Toleranz in Metern
+  if (c.length < 3) return c;
+  const kx = 111320 * Math.cos(c[0][1] * Math.PI / 180), ky = 110540, keep = new Set([0, c.length - 1]), st = [[0, c.length - 1]];
+  while (st.length) {
+    const [a, b] = st.pop(), dx = (c[b][0] - c[a][0]) * kx, dy = (c[b][1] - c[a][1]) * ky, l2 = dx * dx + dy * dy || 1e-9;
+    let mi = -1, md = tol;
+    for (let i = a + 1; i < b; i++) {
+      const px = (c[i][0] - c[a][0]) * kx, py = (c[i][1] - c[a][1]) * ky, u = Math.min(1, Math.max(0, (px * dx + py * dy) / l2));
+      const d = Math.hypot(px - u * dx, py - u * dy);
+      if (d > md) { md = d; mi = i; }
+    }
+    if (mi > 0) { keep.add(mi); st.push([a, mi], [mi, b]); }
+  }
+  return [...keep].sort((a, b) => a - b).map(i => c[i]);
+}
+
+async function ladeBruecken(r) {
+  const segs = r.abschnitte.filter(s => s.stufe).sort((a, b) => b.stufe - a.stufe);
+  if (!segs.length || r.bruecken) return;
+  r.bruecken = { laedt: true, liste: [] };
+  const d = routeDense(r), halb = Math.max(2.5, r.km / 80), teile = [];
+  let rest = 80;                             // höchstens 80 km je Route abfragen
+  for (const s of segs) {
+    if (rest <= 0) { r.bruecken.teil = true; break; }
+    const a = s.km_von - halb, b = Math.min(s.km_bis + halb, a + rest);
+    if (b < s.km_bis) r.bruecken.teil = true;
+    rest -= b - a;
+    const c = vereinfachen(d.filter(p => p.km >= a && p.km <= b).map(p => [p.lon, p.lat]));
+    if (c.length > 1) teile.push(`way(around:25,${c.map(q => q[1].toFixed(5) + ',' + q[0].toFixed(5)).join(',')})[bridge][bridge!=no][highway];`);
+  }
+  try {
+    const q = `[out:json][timeout:20];(${teile.join('')});out tags geom;`;
+    const res = await getJSON('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: q }), timeout: 25000 });
+    if (res.remark) throw new Error(res.remark);
+    const norm = x => (x || '').replace(/\s/g, '').toLowerCase(), liste = [];
+    for (const w of res.elements || []) {
+      const g = w.geometry || []; if (g.length < 2) continue;
+      let len = 0; for (let i = 1; i < g.length; i++) len += hav([g[i - 1].lon, g[i - 1].lat], [g[i].lon, g[i].lat]) * 1000;
+      const m = g[Math.floor(g.length / 2)];
+      let km = 0, bd = Infinity;
+      for (const p of d) { const x = (p.lat - m.lat) ** 2 + ((p.lon - m.lon) * 0.63) ** 2; if (x < bd) { bd = x; km = p.km; } }
+      const str = norm(roadAt(r.roads, km)), refs = (w.tags.ref || '').split(';').map(norm);
+      if (!str || !(refs.includes(str) || norm(w.tags.name) === str)) continue;   // nur Brücken der eigenen Straße, nicht Querstraßen
+      liste.push({ km, len, lat: m.lat, lon: m.lon, name: w.tags['bridge:name'] || '' });
+    }
+    liste.sort((x, y) => x.km - y.km);
+    const zus = [];                          // Fahrtrichtungen und Teilstücke zusammenfassen
+    for (const b of liste) {
+      const l = zus[zus.length - 1];
+      if (l && b.km - l.km < 0.3) { l.len = Math.max(l.len, b.len); l.name = l.name || b.name; } else zus.push({ ...b });
+    }
+    r.bruecken.liste = zus.filter(b => b.name || b.len >= 80);
+  } catch (e) { r.bruecken.fehler = true; }
+  r.bruecken.laedt = false;
+  if (data && data.routen[current] === r) { renderList(); zeichneBruecken(); }
+}
+
+function brueckenHtml(r) {
+  const b = r.bruecken; if (!b) return '';
+  if (b.laedt) return '<div class="det">🌉 Suche Brücken in den glatten Abschnitten …</div>';
+  if (b.fehler) return '<div class="det">🌉 Brücken konnten nicht abgefragt werden. Dort besonders vorsichtig fahren.</div>';
+  if (!b.liste.length) return '';
+  const top = b.liste.slice().sort((x, y) => (!!y.name - !!x.name) || y.len - x.len).slice(0, 6).sort((x, y) => x.km - y.km);
+  return `<div class="seg" onclick="event.stopPropagation()"><b>🌉 Brücken in glatten Abschnitten</b>
+    <div class="det">${top.map(x => `${esc(x.name || 'Brücke')} (km ${Math.round(x.km)}, ${Math.round(x.len / 10) * 10} m)`).join('<br>')}
+    ${b.liste.length > top.length ? `<br>und ${b.liste.length - top.length} weitere` : ''}${b.teil ? '<br>Nur ein Teil der glatten Strecke wurde abgefragt.' : ''}</div></div>`;
+}
+
+const brueckenLayer = L.layerGroup().addTo(map);
+function zeichneBruecken() {
+  brueckenLayer.clearLayers();
+  const b = data && data.routen[current].bruecken; if (!b || map.getZoom() < 10) return;
+  b.liste.forEach(x => L.marker([x.lat, x.lon], { icon: L.divIcon({ className: 'wxlabel', iconSize: [24, 24], html: '<div style="font-size:18px">🌉</div>' }) })
+    .bindPopup(`<b>${esc(x.name || 'Brücke')}</b><br>km ${Math.round(x.km)} · ca. ${Math.round(x.len / 10) * 10} m lang<br>Kann früher glatt sein als die übrige Straße`).addTo(brueckenLayer));
+}
+map.on('zoomend', zeichneBruecken);
 
 // Wenige, gleichmäßig verteilte Punkte für die Wetter-Übersicht (Start … Ziel)
 function overviewIdx(n) {
@@ -492,9 +736,9 @@ function segTitle(s) {
 function segHtml(s, ri, si) {
   const km = s.km_von === s.km_bis ? `km ${s.km_von}` : `km ${s.km_von}–${s.km_bis}`;
   const zeit = s.zeit_von === s.zeit_bis ? `ca. ${s.zeit_von} Uhr` : `ca. ${s.zeit_von}–${s.zeit_bis} Uhr`;
-  const temp = s.temp_min != null ? ` · bis ${s.temp_min} °C` : '';
+  const temp = (s.temp_min != null ? ` · bis ${s.temp_min} °C` : '') + (s.hoehe > 0 ? ` · bis ${Math.round(s.hoehe)} m Höhe` : '');
   const warn = s.warnungen.map(w => `
-    <div class="warn" style="${w.stufe ? '' : `border-color:${WCOL};background:${WCOL}14`}"><b>⚠️ DWD: ${esc(w.headline)}</b><br>gilt ${esc(w.gilt)}
+    <div class="warn" style="${w.stufe ? '' : `border-color:${w.schwere >= 3 ? UCOL : WCOL};background:${w.schwere >= 3 ? UCOL : WCOL}14`}"><b>⚠️ DWD: ${esc(w.headline)}</b><br>gilt ${esc(w.gilt)}
       ${w.text ? `<details onclick="event.stopPropagation()"><summary>Warntext</summary>${esc(w.text)}</details>` : ''}
     </div>`).join('');
   return `<div class="seg" onclick="event.stopPropagation(); focusSeg(${ri}, ${si})">
@@ -524,12 +768,13 @@ function renderList() {
     let details = '';
     if (i === current) details = stripHtml(r, i) + (r.abschnitte.length
       ? r.abschnitte.map((s, si) => segHtml(s, i, si)).join('')
-      : '<div class="ok">Keine kritischen Stellen 👍</div>');
+      : r.luecke ? '<div class="det">Keine kritischen Stellen gefunden, aber es fehlen Daten.</div>'
+      : '<div class="ok">Keine kritischen Stellen vorhergesagt 👍</div>') + brueckenHtml(r);
     return `<div class="card ${i === current ? 'sel' : ''}" onclick="show(${i})">
       <b>${i === 0 && data.routen.length > 1 ? '👍 ' : ''}Route ${i + 1}: ${dauer(r.minuten)} · ${r.km} km</b>
-      <span class="badge" style="background:${COL[r.schlimmste_stufe]}">${r.schlimmste_stufe ? TXT[r.schlimmste_stufe] : 'Keine Glätte'}</span>
-      ${r.events.length ? `<div class="det" style="color:${WCOL};font-weight:600">⚠️ DWD: ${r.events.map(esc).join(', ')}</div>` : ''}
-      <div class="det">Abschnitte: ${r.abschnitte.filter(s => s.stufe).length} mit Glätte · ${r.abschnitte.filter(s => !s.stufe).length} mit anderer Warnung</div>
+      <span class="badge" style="background:${!r.schlimmste_stufe && r.luecke ? '#8a8f98' : COL[r.schlimmste_stufe]}">${r.schlimmste_stufe ? TXT[r.schlimmste_stufe] : r.luecke ? 'Nicht vollständig geprüft' : 'Keine Glätte'}</span>
+      ${r.events.length ? `<div class="det" style="color:${r.schwere >= 3 ? '#fff;background:' + UCOL + ';padding:4px 8px;border-radius:8px' : WCOL};font-weight:600">⚠️ DWD: ${r.events.map(esc).join(', ')}</div>` : ''}
+      <div class="det">Abschnitte: ${r.abschnitte.filter(s => s.stufe).length} mit Glätte · ${r.abschnitte.filter(s => !s.stufe).length} mit anderer Warnung${r.max > 0 ? ` · höchster Punkt ${Math.round(r.max)} m` : ''}</div>
       ${details}
     </div>`;
   }).join('');
@@ -537,7 +782,7 @@ function renderList() {
 
 function pointPopup(p) {
   const w = wx(p.code), wn = wx(p.jetzt.code);
-  let h = `<b>${p.ort ? esc(p.ort) + ' · ' : ''}${p.zeit} Uhr</b> · km ${p.km}${p.strasse ? ' · ' + esc(p.strasse) : ''}<br>`;
+  let h = `<b>${p.ort ? esc(p.ort) + ' · ' : ''}${p.zeit} Uhr</b> · km ${p.km}${p.strasse ? ' · ' + esc(p.strasse) : ''}${p.hoehe != null ? ` · ${Math.round(p.hoehe)} m Höhe` : ''}${p.kuppe ? ' ⛰️' : ''}<br>`;
   h += `${w.icon} ${esc(w.text)}, ${p.temp ?? '?'} °C<br>`;
   h += `<small>Jetzt dort: ${wn.icon} ${esc(wn.text)}, ${p.jetzt.temp ?? '?'} °C</small><br>`;
   h += p.gruende.length ? p.gruende.map(esc).join(', ') : 'unauffällig';
@@ -567,6 +812,9 @@ function show(i) {
   wxLayer.clearLayers();
   scheduleWx();
   drawWarnLabels();
+  renderZeiten();
+  zeichneBruecken();
+  ladeBruecken(r).catch(() => {});
 }
 
 // ---------- Wetter-Etiketten: immer bis zu 5 im sichtbaren Kartenausschnitt ----------
@@ -602,11 +850,11 @@ function drawWarnLabels() {
   warnLayer.clearLayers();
   if (!data) return;
   const segs = data.routen[current].abschnitte, used = [];
-  segs.map((s, si) => ({ s, si })).sort((a, b) => b.s.stufe - a.s.stufe).forEach(({ s, si }) => {
+  segs.map((s, si) => ({ s, si })).sort((a, b) => rang(b.s.stufe, b.s.schwere) - rang(a.s.stufe, a.s.schwere)).forEach(({ s, si }) => {
     const m = s.mitte, pt = map.latLngToContainerPoint([m.lat, m.lon]);
     if (used.length >= 5 || used.some(u => Math.abs(u.y - pt.y) < 26 && Math.abs(u.x - pt.x) < 150)) return;
     used.push(pt);
-    const txt = (s.stufe ? s.gruende[0] : s.warnungen.map(w => w.event)[0]).replace('DWD: ', '');
+    const txt = (s.stufe ? s.gruende[0] : s.warnungen.slice().sort((a, b) => b.schwere - a.schwere)[0].event).replace('DWD: ', '');
     const links = pt.x > 165;
     L.marker([m.lat, m.lon], { zIndexOffset: 500, icon: L.divIcon({ className: 'wxlabel', iconSize: [0, 0],
       html: `<span class="wl" style="background:${farbe(s)};transform:translate(${links ? 'calc(-100% - 11px)' : '11px'},${links ? '-50%' : '12px'})">⚠️ ${esc(txt)}</span>` }) })
@@ -685,7 +933,7 @@ function renderRouteSel() {
   const sel = $('routeSel');
   if (!data || data.routen.length < 2) { sel.style.display = 'none'; return; }
   sel.innerHTML = data.routen.map((r, i) =>
-    `<option value="${i}">${i === 0 ? '👍 ' : ''}Route ${i + 1}: ${dauer(r.minuten)} · ${Math.round(r.km)} km · ${['frei', 'Vorsicht', 'Glätte'][r.schlimmste_stufe]}${r.events.length ? ' ⚠️' : ''}</option>`).join('');
+    `<option value="${i}">${i === 0 ? '👍 ' : ''}Route ${i + 1}: ${dauer(r.minuten)} · ${Math.round(r.km)} km · ${r.schlimmste_stufe || !r.luecke ? ['frei', 'Vorsicht', 'Glätte'][r.schlimmste_stufe] : 'lückenhaft'}${r.events.length ? ' ⚠️' : ''}</option>`).join('');
   sel.value = String(current);
   sel.style.display = 'block';
 }
@@ -775,6 +1023,47 @@ function delFav(i) {
   store.set('gc_favs', list);
   renderFavs();
 }
+
+// ---------- Adressvorschläge (Photon, auf OpenStreetMap-Basis) ----------
+function vorschlagText(f) {
+  const p = f.properties, str = p.street || (p.osm_key === 'highway' ? p.name : '');
+  const ort = [p.postcode, p.city || p.town || p.village || (p.osm_key === 'place' ? p.name : '')].filter(Boolean).join(' ');
+  const kopf = str && p.housenumber ? `${str} ${p.housenumber}` : p.name || str || ort;
+  if (ort === kopf || ort.endsWith(' ' + kopf)) return { text: ort, info: [p.county, p.state, p.countrycode !== 'DE' && p.country].filter(Boolean).join(', ') };
+  const land = p.countrycode && p.countrycode !== 'DE' ? p.country : '';
+  return { text: [...new Set([kopf, ort === kopf ? '' : ort, land])].filter(Boolean).join(', '), info: [p.county, p.state].filter(Boolean).join(', ') };
+}
+
+function vorschlaege(id) {
+  const inp = $(id), box = $(id + 'Sug'); let timer, nr = 0, treffer = [];
+  const zu = () => { clearTimeout(timer); nr++; box.style.display = 'none'; };
+  inp.addEventListener('input', () => {
+    zu();
+    const q = inp.value.trim(), my = nr;
+    if (q.length < 3 || /^[\d.,\s-]+$/.test(q) || /^standort$/i.test(q)) return;
+    timer = setTimeout(async () => {
+      try {
+        const d = await getJSON('https://photon.komoot.io/api/?' + new URLSearchParams({ q, lang: 'de', limit: 6, lat: 50.6, lon: 9.0 }), { timeout: 6000 });
+        if (my !== nr) return;
+        const seen = new Set();
+        treffer = (d.features || []).map(f => ({ ...vorschlagText(f), c: f.geometry.coordinates }))
+          .filter(t => t.text && !seen.has(t.text) && seen.add(t.text)).slice(0, 5);
+        box.innerHTML = treffer.map((t, i) => `<div data-i="${i}">${esc(t.text)}<small>${esc(t.info)}</small></div>`).join('');
+        box.style.display = treffer.length ? 'block' : 'none';
+      } catch (e) { /* ohne Vorschläge einfach weitertippen */ }
+    }, 350);
+  });
+  box.addEventListener('pointerdown', e => e.preventDefault());      // Feld behält den Fokus bis zum Antippen
+  box.addEventListener('click', e => {
+    const el = e.target.closest('[data-i]'); if (!el) return;
+    const t = treffer[+el.dataset.i], alle = Object.entries(store.get('gc_geo', {})).filter(([k]) => k !== t.text).slice(-59);
+    store.set('gc_geo', Object.fromEntries([...alle, [t.text, [t.c[1], t.c[0]]]]));
+    inp.value = t.text; zu(); inp.blur();
+  });
+  inp.addEventListener('blur', () => setTimeout(zu, 200));
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { zu(); inp.blur(); check(); } });
+}
+vorschlaege('von'); vorschlaege('nach');
 
 // ---------- Knöpfe ----------
 $('checkBtn').onclick = check;
